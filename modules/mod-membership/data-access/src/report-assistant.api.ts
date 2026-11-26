@@ -6,6 +6,14 @@ import { Observable } from 'rxjs';
 export interface AiFeatureStatus {
   videoTagging: boolean;
   managerChat: boolean;
+  studentChat: boolean;
+}
+
+/** A button the assistant offers under an answer; it never acts by itself. */
+export interface AssistantAction {
+  type: 'BOOK_CLASS';
+  scheduleId: string;
+  label: string;
 }
 
 export interface AssistantConversation {
@@ -20,6 +28,8 @@ export interface AssistantMessage {
   text: string;
   /** Report functions the assistant called to answer (model messages only). */
   toolsUsed: string[];
+  /** Buttons offered with a model message (e.g. open the booking dialog for a class). */
+  actions?: AssistantAction[];
   createdAt: string;
 }
 
@@ -29,7 +39,7 @@ export interface AssistantAnswer {
   message: AssistantMessage;
 }
 
-/** Manager assistant (Gemini answering from report functions); see mod-ai on the backend. */
+/** Assistant conversations: report assistant for managers, student assistant for students (the backend picks by role). */
 @Injectable({ providedIn: 'root' })
 export class ReportAssistantApi {
   private readonly api = inject(ApiClient);

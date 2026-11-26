@@ -1,8 +1,8 @@
 <div class="zen-page report-assistant">
   <zen-page-header
-    eyebrow="Báo cáo vận hành"
-    heading="Trợ lý số liệu"
-    subtitle="Hỏi về doanh thu, lớp online và sĩ số bằng câu thường. Trợ lý tra các báo cáo hiện có, chỉ đọc số liệu."
+    [eyebrow]="student() ? 'Của tôi' : 'Báo cáo vận hành'"
+    [heading]="student() ? 'Trợ lý An Yên' : 'Trợ lý số liệu'"
+    [subtitle]="student() ? studentSubtitle : managerSubtitle"
   >
     @if (enabled()) {
       <button actions type="button" class="zen-btn zen-btn--outline" data-action="new" (click)="startNew()" [disabled]="asking()">
@@ -15,8 +15,8 @@
   @if (enabled() === null) {
     <zen-loading message="Đang kiểm tra trợ lý..." />
   } @else if (!enabled()) {
-    <zen-empty-state icon="sparkles" heading="Trợ lý số liệu chưa được bật"
-      description="Quản trị hệ thống cần bật tính năng AI và chọn mô hình cho trợ lý. Trong lúc chờ, bạn vẫn xem được các trang báo cáo." />
+    <zen-empty-state icon="sparkles" [heading]="student() ? 'Trợ lý chưa được bật' : 'Trợ lý số liệu chưa được bật'"
+      [description]="student() ? studentOff : managerOff" />
   } @else {
     <div class="assistant-layout">
       <aside class="history" aria-label="Hội thoại trước">
@@ -44,9 +44,9 @@
           } @else if (!messages().length) {
             <div class="welcome">
               <zen-icon name="sparkles" [size]="28" />
-              <p class="welcome__title">Bạn muốn xem số liệu gì?</p>
+              <p class="welcome__title">{{ student() ? 'Bạn cần tìm gì hôm nay?' : 'Bạn muốn xem số liệu gì?' }}</p>
               <div class="samples">
-                @for (q of samples; track q) {
+                @for (q of samples(); track q) {
                   <button type="button" class="zen-chip" data-action="sample" (click)="useSample(q)" [disabled]="asking()">{{ q }}</button>
                 }
               </div>
@@ -60,6 +60,16 @@
                 @for (b of m.blocks; track $index) {
                   <p [class.is-bullet]="b.kind === 'li'">@for (r of b.runs; track $index) {@if (r.bold) {<strong>{{ r.text }}</strong>} @else {<span>{{ r.text }}</span>}}</p>
                 }
+                @if (m.actions.length) {
+                  <div class="bubble__actions">
+                    @for (a of m.actions; track a.scheduleId) {
+                      <button type="button" class="zen-btn zen-btn--primary zen-btn--sm" data-action="book" (click)="book(a)" [title]="a.label">
+                        <zen-icon name="calendar" [size]="14" />
+                        <span>Đặt chỗ: {{ a.label }}</span>
+                      </button>
+                    }
+                  </div>
+                }
                 @if (m.toolsUsed.length) {
                   <p class="bubble__sources">Đã tra: {{ m.toolsUsed.map(toolLabel).join(', ') }}</p>
                 }
@@ -69,7 +79,7 @@
           @if (asking()) {
             <div class="bubble bubble--model bubble--waiting">
               <zen-icon name="refresh" [size]="14" class="zen-spin" />
-              Đang tra số liệu, có thể mất vài giây...
+              {{ student() ? 'Đang tra cứu, có thể mất vài giây...' : 'Đang tra số liệu, có thể mất vài giây...' }}
             </div>
           }
         </div>
@@ -83,14 +93,19 @@
         <form class="composer" (submit)="$event.preventDefault(); send()">
           <textarea class="zen-control" rows="2" maxlength="2000" [ngModel]="draft()" (ngModelChange)="draft.set($event)"
                     name="question" (keydown)="onKeydown($event)" [disabled]="asking()"
-                    placeholder="Ví dụ: Doanh thu chi nhánh Cầu Giấy tháng 10 so với tháng 9?" aria-label="Câu hỏi cho trợ lý"></textarea>
+                    [placeholder]="student() ? 'Ví dụ: Tối mai có lớp Hatha nào ở Cầu Giấy?' : 'Ví dụ: Doanh thu chi nhánh Cầu Giấy tháng 10 so với tháng 9?'"
+                    aria-label="Câu hỏi cho trợ lý"></textarea>
           <button type="submit" class="zen-btn zen-btn--primary" data-action="send" [disabled]="asking() || !draft().trim()">
             <zen-icon name="arrow-right" />
             <span>Gửi</span>
           </button>
         </form>
         <p class="zen-hint disclaimer">
-          Câu trả lời do AI tạo từ số liệu báo cáo và có thể diễn giải sai. Kiểm tra lại trên trang Doanh thu / Báo cáo online trước khi ra quyết định.
+          @if (student()) {
+            Câu trả lời do AI tạo và có thể sai. Giờ học, số chỗ và thẻ tập chính xác nhất ở trang Lịch &amp; Đặt Chỗ và Thẻ Của Tôi. Trợ lý không tư vấn sức khỏe.
+          } @else {
+            Câu trả lời do AI tạo từ số liệu báo cáo và có thể diễn giải sai. Kiểm tra lại trên trang Doanh thu / Báo cáo online trước khi ra quyết định.
+          }
         </p>
       </zen-card>
     </div>

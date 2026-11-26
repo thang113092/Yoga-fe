@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideExperimentalZonelessChangeDetection } from '@angular/core';
+import { provideRouter, Router } from '@angular/router';
+import { AuthService } from '@yoga/platform/auth';
 import { of, throwError } from 'rxjs';
 import { ReportAssistantApi } from '@yoga/mod-membership/data-access';
 import { ZenConfirmService } from '@yoga/platform/ui';
@@ -25,9 +27,9 @@ describe('formatAnswer', () => {
 describe('ReportAssistantComponent', () => {
   let api: Record<string, ReturnType<typeof vi.fn>>;
 
-  function setup(enabled = true, conversations: unknown[] = []) {
+  function setup(enabled = true, conversations: unknown[] = [], student = false) {
     api = {
-      status: vi.fn().mockReturnValue(of({ videoTagging: false, managerChat: enabled })),
+      status: vi.fn().mockReturnValue(of({ videoTagging: false, managerChat: enabled && !student, studentChat: enabled && student })),
       conversations: vi.fn().mockReturnValue(of(conversations)),
       messages: vi.fn().mockReturnValue(of([
         { role: 'USER', text: 'Doanh thu?', toolsUsed: [], createdAt: '2026-11-26T01:00:00Z' },
@@ -44,6 +46,8 @@ describe('ReportAssistantComponent', () => {
       imports: [ReportAssistantComponent],
       providers: [
         provideExperimentalZonelessChangeDetection(),
+        provideRouter([]),
+        { provide: AuthService, useValue: { isStudent: () => student } },
         { provide: ReportAssistantApi, useValue: api },
         { provide: ZenConfirmService, useValue: { confirmDelete: vi.fn().mockResolvedValue(true) } }
       ]
@@ -108,5 +112,31 @@ describe('ReportAssistantComponent', () => {
     expect(api['delete']).toHaveBeenCalledWith('c1');
     expect(page.conversations()).toEqual([]);
     expect(page.activeId()).toBeNull();
+  });
+
+  it('gives students their own assistant and a booking button that opens the calendar', async () => {
+    const { fixture, page, el } = setup(true, [], true);
+    expect(el.textContent).toContain('Trợ lý An Yên');
+    expect(page.samples()[0]).toContain('Tối nay');
+    api['ask'].mockReturnValue(of({
+      conversationId: 'c-new', title: 'Lớp Hatha tối nay',
+      message: { role: 'MODEL', text: 'Có lớp **Hatha** 18:00. Bạn bấm Đặt chỗ bên dưới nhé.', toolsUsed: ['search_classes', 'propose_booking'],
+        actions: [{ type: 'BOOK_CLASS', scheduleId: 'sch-1', label: 'Hatha – thứ Năm 18:00 – Cầu Giấy' }], createdAt: '' }
+    }));
+    page.draft.set('Đặt lớp Hatha tối nay');
+    await page.send();
+    fixture.detectChanges();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const button = el.querySelector<HTMLButtonElement>('[data-action="book"]')!;
+    expect(button.textContent).toContain('Hatha – thứ Năm 18:00 – Cầu Giấy');
+    button.click();
+    expect(navigate).toHaveBeenCalledWith(['/schedule/calendar'], { queryParams: { book: 'sch-1' } });
+    expect(el.textContent).toContain('Đã tra: Lịch lớp, Kiểm tra chỗ trống');
+  });
+
+  it('shows the student off-state when only the manager assistant is on', () => {
+    api = undefined as never;
+    const { el } = setup(false, [], true);
+    expect(el.textContent).toContain('Trợ lý chưa được bật');
   });
 });

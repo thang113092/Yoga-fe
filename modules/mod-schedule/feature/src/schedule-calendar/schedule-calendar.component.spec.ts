@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideExperimentalZonelessChangeDetection } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { AuthService } from '@yoga/platform/auth';
 import { ScheduleApi, BookingApi, WaitlistApi, OnlineClassApi } from '@yoga/mod-schedule/data-access';
@@ -168,5 +168,45 @@ describe('Calendar',()=>{
       expect(document.body.textContent).toContain('Học tại phòng');
       expect(document.body.textContent).toContain('Học online');
     });
+  });
+});
+describe('Calendar opened from the AI assistant (?book=)', () => {
+  const soon = new Date(Date.now() + 86_400_000).toISOString();
+  const schedule = { id: 'sch-1', branchId: 'b1', className: 'Hatha', startTime: soon, endTime: soon, availableSlots: 3, status: 'SCHEDULED' };
+
+  function setup(book: string | null, schedules: unknown[], passes: unknown[]) {
+    TestBed.configureTestingModule({
+      imports: [ScheduleCalendarComponent],
+      providers: [
+        provideExperimentalZonelessChangeDetection(),
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(book ? { book } : {}) } } },
+        { provide: AuthService, useValue: { currentUserId: () => 'student-1', isStudent: () => true, isSuperAdmin: () => false, isAuthenticated: () => true,
+          userRole: () => 'STUDENT', userFullName: () => 'Học viên', profile: () => ({}), branchIds: () => [], canAccessPos: () => false,
+          canAccessCheckIn: () => false, canManageUsers: () => false, logout: vi.fn() } },
+        { provide: ScheduleApi, useValue: { getSchedules: () => of(schedules), getBranches: () => of([]), getStudentMemberships: () => of(passes) } },
+        { provide: BookingApi, useValue: { createBooking: vi.fn(), getStudentBookingDetails: () => of([]) } },
+        { provide: WaitlistApi, useValue: { getStudentWaitlists: () => of([]) } },
+        { provide: OnlineClassApi, useValue: { join: vi.fn() } }
+      ]
+    });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const page = TestBed.createComponent(ScheduleCalendarComponent).componentInstance;
+    page.ngOnInit();
+    return { page, navigate };
+  }
+
+  it('opens the booking dialog for the proposed class without booking it', () => {
+    const { page, navigate } = setup('sch-1', [schedule], [{ id: 'p1', status: 'ACTIVE', remainingSessions: 4, isAllBranches: true, accessScope: 'IN_PERSON' }]);
+    expect(page.bookingModalSchedule()?.id).toBe('sch-1');
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { book: null }, replaceUrl: true }));
+    expect(TestBed.inject(BookingApi).createBooking).not.toHaveBeenCalled();
+  });
+
+  it('does nothing without the parameter, and explains a class that is no longer listed', () => {
+    expect(setup(null, [schedule], []).page.bookingModalSchedule()).toBeNull();
+    TestBed.resetTestingModule();
+    const { page } = setup('gone', [schedule], []);
+    expect(page.bookingModalSchedule()).toBeNull();
   });
 });

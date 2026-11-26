@@ -17,6 +17,7 @@ describe('AppComponent Header Menu', () => {
     isBranchManager: () => boolean;
     isReceptionist: () => boolean;
     isInstructor: () => boolean;
+    isStudent: () => boolean;
     canAccessPos: () => boolean;
     canAccessCheckIn: () => boolean;
     canAccessStudentPortal: () => boolean;
@@ -53,6 +54,7 @@ describe('AppComponent Header Menu', () => {
       isBranchManager: () => false,
       isReceptionist: () => false,
       isInstructor: () => false,
+      isStudent: () => false,
       canAccessPos: () => true,
       canAccessCheckIn: () => true,
       canAccessStudentPortal: () => false,
@@ -258,7 +260,7 @@ describe('buildNavGroups', () => {
   it('groups the student portal into personal and explore menus', () => {
     const groups = buildNavGroups(role({ canAccessStudentPortal: true }));
     expect(summary(groups)).toEqual([
-      'Của Tôi: Thẻ Của Tôi, Lịch Sử Tập',
+      'Của Tôi: Thẻ Của Tôi, Lịch Sử Tập, Trợ Lý AI',
       'Lịch & Đặt Chỗ: Lịch & Đặt Chỗ',
       'Khóa Học: Khóa Học',
       'Thư Viện Video: Thư Viện Video',

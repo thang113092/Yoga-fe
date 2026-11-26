@@ -1,10 +1,19 @@
-import { ChangeDetectionStrategy, Component, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { AssistantConversation, AssistantMessage, ReportAssistantApi } from '@yoga/mod-membership/data-access';
+import { AssistantAction, AssistantConversation, AssistantMessage, ReportAssistantApi } from '@yoga/mod-membership/data-access';
+import { AuthService } from '@yoga/platform/auth';
 import { ZEN_UI, ZenConfirmService } from '@yoga/platform/ui';
 import { AnswerBlock, formatAnswer, toolLabel } from './assistant-format';
+
+export const STUDENT_SAMPLE_QUESTIONS = [
+  'Tối nay có lớp nào ở chi nhánh của tôi?',
+  'Thẻ của tôi còn mấy buổi, hết hạn khi nào?',
+  'Cuối tuần này có lớp Yin không?',
+  'Có video giãn cơ nào dưới 20 phút?'
+];
 
 export const SAMPLE_QUESTIONS = [
   'Doanh thu tháng này so với tháng trước thế nào?',
@@ -15,6 +24,7 @@ export const SAMPLE_QUESTIONS = [
 
 interface ViewMessage extends AssistantMessage {
   blocks: AnswerBlock[];
+  actions: AssistantAction[];
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -22,7 +32,10 @@ function errorMessage(err: unknown, fallback: string): string {
   return body && typeof body.message === 'string' && body.message ? body.message : fallback;
 }
 
-/** Trợ lý số liệu: chủ chuỗi và quản lý chi nhánh hỏi báo cáo bằng câu thường; AI tra các báo cáo hiện có. */
+/**
+ * Trợ lý AI. Chủ chuỗi và quản lý chi nhánh: trợ lý số liệu tra báo cáo. Học viên: trợ lý tìm lớp, thẻ, khóa học,
+ * video; khi học viên muốn đặt lớp, trợ lý chỉ đưa nút mở hộp đặt chỗ trên trang Lịch. Backend chọn trợ lý theo vai trò.
+ */
 @Component({
   selector: 'yoga-report-assistant',
   standalone: true,
@@ -34,6 +47,8 @@ function errorMessage(err: unknown, fallback: string): string {
 export class ReportAssistantComponent implements OnInit {
   private readonly api = inject(ReportAssistantApi);
   private readonly confirm = inject(ZenConfirmService);
+  private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
   private readonly thread = viewChild<ElementRef<HTMLElement>>('thread');
 
   readonly enabled = signal<boolean | null>(null);
@@ -45,14 +60,20 @@ export class ReportAssistantComponent implements OnInit {
   readonly loadingMessages = signal(false);
   readonly error = signal<string | null>(null);
 
-  readonly samples = SAMPLE_QUESTIONS;
+  readonly student = computed(() => this.auth.isStudent());
+  readonly samples = computed(() => (this.student() ? STUDENT_SAMPLE_QUESTIONS : SAMPLE_QUESTIONS));
   readonly toolLabel = toolLabel;
+  readonly studentSubtitle = 'Hỏi lịch lớp, thẻ tập, khóa học và video bằng câu thường. Trợ lý chỉ tra cứu; bạn tự bấm đặt chỗ.';
+  readonly managerSubtitle = 'Hỏi về doanh thu, lớp online và sĩ số bằng câu thường. Trợ lý tra các báo cáo hiện có, chỉ đọc số liệu.';
+  readonly studentOff = 'Tính năng đang được chuẩn bị. Bạn vẫn xem lịch và đặt chỗ ở trang Lịch & Đặt Chỗ.';
+  readonly managerOff = 'Quản trị hệ thống cần bật tính năng AI và chọn mô hình cho trợ lý. Trong lúc chờ, bạn vẫn xem được các trang báo cáo.';
 
   ngOnInit(): void {
     this.api.status().subscribe({
       next: s => {
-        this.enabled.set(!!s?.managerChat);
-        if (s?.managerChat) this.loadConversations(true);
+        const on = this.student() ? !!s?.studentChat : !!s?.managerChat;
+        this.enabled.set(on);
+        if (on) this.loadConversations(true);
       },
       error: () => this.enabled.set(false)
     });
@@ -118,7 +139,7 @@ export class ReportAssistantComponent implements OnInit {
     this.asking.set(true);
     this.error.set(null);
     this.draft.set('');
-    this.messages.update(list => [...list, this.view({ role: 'USER', text, toolsUsed: [], createdAt: new Date().toISOString() })]);
+    this.messages.update(list => [...list, this.view({ role: 'USER', text, toolsUsed: [], actions: [], createdAt: new Date().toISOString() })]);
     this.scrollToEnd();
     try {
       let id = this.activeId();
@@ -158,8 +179,20 @@ export class ReportAssistantComponent implements OnInit {
     });
   }
 
+  /** Opens the normal booking dialog on the calendar; the student picks the pass and confirms there. */
+  book(action: AssistantAction): void {
+    if (action.type === 'BOOK_CLASS' && action.scheduleId) {
+      void this.router.navigate(['/schedule/calendar'], { queryParams: { book: action.scheduleId } });
+    }
+  }
+
   private view(m: AssistantMessage): ViewMessage {
-    return { ...m, toolsUsed: m.toolsUsed ?? [], blocks: m.role === 'MODEL' ? formatAnswer(m.text) : [] };
+    return {
+      ...m,
+      toolsUsed: m.toolsUsed ?? [],
+      actions: (m.actions ?? []).filter(a => a?.type === 'BOOK_CLASS' && !!a.scheduleId),
+      blocks: m.role === 'MODEL' ? formatAnswer(m.text) : []
+    };
   }
 
   private scrollToEnd(): void {

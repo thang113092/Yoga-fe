@@ -1,0 +1,81 @@
+@if (enabled()) {
+  @if (open()) {
+    <section class="panel" role="dialog" aria-label="Trợ lý An Yên" data-testid="assistant-panel">
+      <header class="panel__head">
+        <div class="panel__title">
+          <span class="panel__avatar"><zen-icon name="sparkles" [size]="16" /></span>
+          <div>
+            <p class="panel__name">Trợ lý An Yên</p>
+            <p class="panel__sub">Tìm lớp, xem thẻ, khóa học, video</p>
+          </div>
+        </div>
+        <div class="panel__tools">
+          <button type="button" class="icon-btn" (click)="startNew()" [disabled]="asking()" title="Hội thoại mới" aria-label="Hội thoại mới">
+            <zen-icon name="plus" [size]="16" />
+          </button>
+          <button type="button" class="icon-btn" (click)="openFullPage()" title="Mở toàn trang" aria-label="Mở toàn trang">
+            <zen-icon name="external-link" [size]="16" />
+          </button>
+          <button type="button" class="icon-btn" (click)="close()" title="Đóng" aria-label="Đóng khung chat">
+            <zen-icon name="close" [size]="16" />
+          </button>
+        </div>
+      </header>
+
+      <div class="thread" #thread aria-live="polite">
+        @if (loading()) {
+          <p class="hint">Đang tải hội thoại...</p>
+        } @else if (!messages().length) {
+          <div class="welcome">
+            <p class="welcome__title">Chào bạn! Mình có thể giúp gì?</p>
+            @for (q of samples; track q) {
+              <button type="button" class="sample" data-action="sample" (click)="useSample(q)" [disabled]="asking()">{{ q }}</button>
+            }
+          </div>
+        }
+        @for (m of messages(); track $index) {
+          @if (m.role === 'USER') {
+            <div class="bubble bubble--user">{{ m.text }}</div>
+          } @else {
+            <div class="bubble bubble--model" data-testid="answer">
+              @for (b of m.blocks; track $index) {
+                <p [class.is-bullet]="b.kind === 'li'">@for (r of b.runs; track $index) {@if (r.bold) {<strong>{{ r.text }}</strong>} @else {<span>{{ r.text }}</span>}}</p>
+              }
+              @for (a of m.actions; track a.scheduleId) {
+                <button type="button" class="book" data-action="book" (click)="book(a)" [title]="a.label">
+                  <zen-icon name="calendar" [size]="14" />
+                  <span>Đặt chỗ: {{ a.label }}</span>
+                </button>
+              }
+              @if (m.toolsUsed.length) {
+                <p class="sources">Đã tra: {{ m.toolsUsed.map(toolLabel).join(', ') }}</p>
+              }
+            </div>
+          }
+        }
+        @if (asking()) {
+          <div class="bubble bubble--model bubble--waiting"><span class="dots"><i></i><i></i><i></i></span> Đang tra cứu...</div>
+        }
+      </div>
+
+      @if (error()) {
+        <p class="error" role="alert">{{ error() }}</p>
+      }
+
+      <form class="composer" (submit)="$event.preventDefault(); send()">
+        <textarea #input rows="1" maxlength="2000" [ngModel]="draft()" (ngModelChange)="draft.set($event)" name="question"
+                  (keydown)="onKeydown($event)" [disabled]="asking()" placeholder="Hỏi trợ lý..." aria-label="Câu hỏi cho trợ lý"></textarea>
+        <button type="submit" class="send" data-action="send" [disabled]="asking() || !draft().trim()" aria-label="Gửi">
+          <zen-icon name="send" [size]="16" />
+        </button>
+      </form>
+      <p class="note">AI có thể sai; không tư vấn sức khỏe.</p>
+    </section>
+  }
+
+  <button type="button" class="fab" [class.is-open]="open()" data-testid="assistant-fab" (click)="toggle()"
+          [attr.aria-expanded]="open()" [attr.aria-label]="open() ? 'Đóng trợ lý AI' : 'Mở trợ lý AI'" [title]="open() ? 'Đóng' : 'Trợ lý AI'">
+    <zen-icon [name]="open() ? 'close' : 'message-circle'" [size]="24" />
+    @if (!open()) { <span class="fab__badge"><zen-icon name="sparkles" [size]="10" /></span> }
+  </button>
+}

@@ -39,7 +39,13 @@ const TOOL_LABELS: Record<string, string> = {
   list_branches: 'Chi nhánh',
   get_revenue_report: 'Doanh thu',
   get_online_report: 'Báo cáo online',
-  get_class_occupancy: 'Sĩ số lớp'
+  get_class_occupancy: 'Sĩ số lớp',
+  search_classes: 'Lịch lớp',
+  get_my_passes: 'Thẻ của bạn',
+  get_my_bookings: 'Lịch đã đặt',
+  search_courses: 'Khóa học',
+  search_videos: 'Thư viện video',
+  propose_booking: 'Kiểm tra chỗ trống'
 };
 
 export function toolLabel(name: string): string {

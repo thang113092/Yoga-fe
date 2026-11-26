@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, injec
 import { NavigationEnd, Router, RouterModule, RouterOutlet } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { AuthService, NotificationApi, NotificationItem, relativeTimeVi } from '@yoga/platform/auth';
+import { AssistantWidgetComponent } from '@yoga/mod-membership/feature';
 import {
   ZenAvatarComponent,
   ZenConfirmModalComponent,
@@ -51,7 +52,8 @@ export function buildNavGroups(a: NavAuth): NavGroup[] {
     return [
       { id: 'mine', label: 'Của Tôi', icon: 'user', items: [
         { link: '/membership/my-passes', label: 'Thẻ Của Tôi', icon: 'shield-check', hint: 'Thẻ tập đang dùng và hạn dùng' },
-        { link: '/membership/history', label: 'Lịch Sử Tập', icon: 'clock', hint: 'Các buổi đã đặt và đã tập' }
+        { link: '/membership/history', label: 'Lịch Sử Tập', icon: 'clock', hint: 'Các buổi đã đặt và đã tập' },
+        { link: '/membership/assistant', label: 'Trợ Lý AI', icon: 'sparkles', hint: 'Hỏi lịch lớp, thẻ tập, khóa học, video' }
       ] },
       { id: 'calendar', label: calendar.label, icon: calendar.icon, items: [calendar] },
       { id: 'courses', label: courses.label, icon: courses.icon, items: [courses] },
@@ -106,7 +108,7 @@ export function buildNavGroups(a: NavAuth): NavGroup[] {
   selector: 'yoga-root',
   standalone: true,
   host: { '(document:keydown.escape)': 'closeAllPopovers()' },
-  imports: [CommonModule, RouterModule, RouterOutlet, ZenConfirmModalComponent, ZenIconComponent, ZenAvatarComponent],
+  imports: [CommonModule, RouterModule, RouterOutlet, ZenConfirmModalComponent, ZenIconComponent, ZenAvatarComponent, AssistantWidgetComponent],
   template: `
     @if (!isStandalonePage()) {
       <header class="app-header">
@@ -452,6 +454,13 @@ export function buildNavGroups(a: NavAuth): NavGroup[] {
     <div class="main-content" [class.management-ui]="!isStandalonePage()" [class.no-header]="isStandalonePage()">
       <router-outlet />
     </div>
+
+    <!-- Nút chat AI nổi cho học viên; nạp trễ nên không làm nặng trang đầu. Ẩn ở trang Trợ Lý AI toàn trang. -->
+    @if (showAssistantWidget()) {
+      @defer (on idle) {
+        <yoga-assistant-widget />
+      }
+    }
 
     <zen-confirm-modal />
   `,
@@ -1146,6 +1155,11 @@ export class AppComponent {
   protected readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   protected readonly currentUrl = signal<string>(this.router.url);
+
+  protected readonly showAssistantWidget = computed(() => {
+    const url = this.currentUrl().split('?')[0].split('#')[0];
+    return this.auth.isStudent() && !this.isStandalonePage() && !url.startsWith('/membership/assistant');
+  });
 
   protected readonly isStandalonePage = computed(() => {
     const url = this.currentUrl().split('?')[0].split('#')[0];

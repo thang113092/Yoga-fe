@@ -56,8 +56,8 @@ export const MEMBERSHIP_ROUTES: Routes = [
   },
   {
     path: 'assistant',
-    canActivate: [roleGuard(['SUPER_ADMIN', 'BRANCH_MANAGER'])],
+    canActivate: [roleGuard(['SUPER_ADMIN', 'BRANCH_MANAGER', 'STUDENT'])],
     loadComponent: () => import('./report-assistant/report-assistant.component').then(m => m.ReportAssistantComponent),
-    title: 'Trợ Lý Số Liệu - An Yên Yoga'
+    title: 'Trợ Lý AI - An Yên Yoga'
   }
 ];

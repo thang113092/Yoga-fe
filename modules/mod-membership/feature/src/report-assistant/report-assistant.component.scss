@@ -85,6 +85,14 @@
   .is-bullet + .is-bullet { margin-top: 2px; }
 }
 .bubble--waiting { display: inline-flex; align-items: center; gap: 8px; color: var(--color-text-secondary); }
+.bubble__actions {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  .zen-btn { max-width: 100%; }
+  span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 .bubble__sources { margin-top: 8px !important; font-size: var(--text-2xs); color: var(--color-text-muted); }
 
 .chat__error { padding: 0 16px; }

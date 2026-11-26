@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnIni
 import { CommonModule } from '@angular/common';
 import { AuthService } from '@yoga/platform/auth';
 import { ZenConfirmService, ZenToastService } from '@yoga/platform/api';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { ZEN_UI, ZenTabItem, ZenTone } from '@yoga/platform/ui';
 import { FormsModule } from '@angular/forms';
 import { isInOnlineJoinWindow, ONLINE_JOIN_LEAD_MINUTES, onlineJoinOpensAt, openOnlineJoin } from '../online-classes/online-join';
@@ -62,6 +62,12 @@ export class ScheduleCalendarComponent implements OnInit {
   readonly joiningBookingId = signal<string | null>(null);
 
   protected readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  /** Class to open the booking dialog for, from ?book=<scheduleId> (the AI assistant's "Đặt chỗ" button). */
+  private pendingBookId: string | null = null;
+  private passesLoaded = false;
+  private schedulesLoaded = false;
   get currentStudentId(): string { return this.auth.currentUserId() ?? ''; }
   readonly defaultBranchId = '';
   private scheduleRequest = 0;
@@ -276,6 +282,7 @@ export class ScheduleCalendarComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.pendingBookId = this.route.snapshot.queryParamMap.get('book');
     const timer = setInterval(() => this.now.set(Date.now()), 30_000);
     this.destroyRef.onDestroy(() => clearInterval(timer));
     this.loadBranches();
@@ -302,10 +309,13 @@ export class ScheduleCalendarComponent implements OnInit {
       next: (passes) => {
         this.studentPasses.set((passes || []).filter(p => p.status === 'ACTIVE' && (p.remainingSessions == null || p.remainingSessions > 0)));
         this.selectedPassId.set(this.studentPasses()[0]?.id ?? '');
+        this.passesLoaded = true;
+        this.openPendingBooking();
 
       },
       error: () => {
         this.studentPasses.set([]);
+        this.passesLoaded = true;
         this.errorMessage.set("Không tải được thẻ tập. Hãy thử lại trước khi đặt chỗ.");
       }
     });
@@ -327,6 +337,8 @@ export class ScheduleCalendarComponent implements OnInit {
           }
         }
         this.isLoading.set(false);
+        this.schedulesLoaded = true;
+        this.openPendingBooking();
       },
       error: (err) => {
         if (version !== this.scheduleRequest) return;
@@ -361,6 +373,25 @@ export class ScheduleCalendarComponent implements OnInit {
         this.errorMessage.set("Không tải được hàng chờ.");
       }
     });
+  }
+
+  /**
+   * Once both the schedule and the student's passes are loaded, opens the usual booking dialog for ?book=<id>.
+   * The student still picks the pass and confirms; nothing is booked here.
+   */
+  private openPendingBooking(): void {
+    const id = this.pendingBookId;
+    if (!id || !this.schedulesLoaded || this.isLoading() || !this.passesLoaded) return;
+    this.pendingBookId = null;
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { book: null }, queryParamsHandling: 'merge', replaceUrl: true });
+    if (!this.auth.isStudent()) return;
+    const schedule = this.schedules().find(s => s.id === id);
+    if (!schedule || Date.parse(schedule.startTime) <= Date.now()) {
+      this.toast.error('Không tìm thấy buổi học này trong lịch sắp tới. Có thể lớp đã bắt đầu hoặc bị hủy.');
+      return;
+    }
+    this.currentMonth.set(new Date(schedule.startTime));
+    this.openBookingModal(schedule);
   }
 
   canBookSchedule(schedule: ClassSchedule): boolean {
