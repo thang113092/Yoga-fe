@@ -116,7 +116,7 @@ describe('AppComponent Header Menu', () => {
     groupButtons.find(b => b.textContent?.includes('Kinh Doanh'))!.click();
     fixture.detectChanges();
     const hrefs = Array.from(compiled.querySelectorAll('.nav-group-panel a')).map(a => a.getAttribute('href'));
-    expect(hrefs).toEqual(['/membership/orders', '/membership/plans', '/membership/revenue', '/membership/online-report']);
+    expect(hrefs).toEqual(['/membership/orders', '/membership/plans', '/membership/revenue', '/membership/online-report', '/membership/assistant']);
 
     // Mở nhóm khác thì nhóm cũ đóng; Esc đóng tất cả.
     admin.click();
@@ -231,7 +231,7 @@ describe('buildNavGroups', () => {
     expect(summary(groups)).toEqual([
       'Lịch Học: Lịch Học, Lớp Online, Khóa Học, Bộ Môn',
       'Video: Video',
-      'Kinh Doanh: Đơn Hàng, Gói Thẻ Tập, Doanh Thu, Báo Cáo Online',
+      'Kinh Doanh: Đơn Hàng, Gói Thẻ Tập, Doanh Thu, Báo Cáo Online, Trợ Lý Số Liệu',
       'Quản Trị: Người Dùng, Thù Lao HLV, Chi Nhánh'
     ]);
   });

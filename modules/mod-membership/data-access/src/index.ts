@@ -6,3 +6,4 @@ export * from './revenue.models';
 export * from './revenue.api';
 export * from './online-report.models';
 export * from './online-report.api';
+export * from './report-assistant.api';

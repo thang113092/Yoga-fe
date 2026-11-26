@@ -53,5 +53,11 @@ export const MEMBERSHIP_ROUTES: Routes = [
     canActivate: [roleGuard(['SUPER_ADMIN', 'BRANCH_MANAGER'])],
     loadComponent: () => import('./online-report/online-report.component').then(m => m.OnlineReportComponent),
     title: 'Báo Cáo Học Online - An Yên Yoga'
+  },
+  {
+    path: 'assistant',
+    canActivate: [roleGuard(['SUPER_ADMIN', 'BRANCH_MANAGER'])],
+    loadComponent: () => import('./report-assistant/report-assistant.component').then(m => m.ReportAssistantComponent),
+    title: 'Trợ Lý Số Liệu - An Yên Yoga'
   }
 ];

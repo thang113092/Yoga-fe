@@ -84,7 +84,8 @@ export function buildNavGroups(a: NavAuth): NavGroup[] {
       plans,
       ...(managers ? [
         { link: '/membership/revenue', label: 'Doanh Thu', icon: 'bar-chart', hint: 'Doanh thu theo cơ sở, theo ngày' } as NavLink,
-        { link: '/membership/online-report', label: 'Báo Cáo Online', icon: 'activity', hint: 'Lớp online, video, tỷ lệ vào lớp' } as NavLink
+        { link: '/membership/online-report', label: 'Báo Cáo Online', icon: 'activity', hint: 'Lớp online, video, tỷ lệ vào lớp' } as NavLink,
+        { link: '/membership/assistant', label: 'Trợ Lý Số Liệu', icon: 'sparkles', hint: 'Hỏi doanh thu, sĩ số bằng câu thường (AI)' } as NavLink
       ] : [])
     ] },
     { id: 'admin', label: 'Quản Trị', icon: 'building', items: [
