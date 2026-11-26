@@ -2,7 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { provideExperimentalZonelessChangeDetection } from '@angular/core';
 import { provideRouter, Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
-import { ReportAssistantApi } from '@yoga/mod-membership/data-access';
+import { AssistantStreamEvent, ReportAssistantApi } from '@yoga/mod-membership/data-access';
+import { ZenConfirmService } from '@yoga/platform/ui';
 import { AssistantWidgetComponent } from './assistant-widget.component';
 
 describe('AssistantWidgetComponent', () => {
@@ -17,16 +18,21 @@ describe('AssistantWidgetComponent', () => {
         { role: 'MODEL', text: 'Thẻ của bạn còn **4 buổi**.', toolsUsed: ['get_my_passes'], createdAt: '' }
       ])),
       create: vi.fn().mockReturnValue(of({ id: 'c-new', title: 'Hội thoại mới', createdAt: '', lastMessageAt: '' })),
-      ask: vi.fn().mockReturnValue(of({
-        conversationId: 'c-new', title: 'Lớp tối nay',
-        message: { role: 'MODEL', text: 'Có lớp **Hatha** 18:00.', toolsUsed: ['search_classes', 'propose_booking'],
-          actions: [{ type: 'BOOK_CLASS', scheduleId: 'sch-1', label: 'Hatha – 18:00 – Cầu Giấy' }], createdAt: '' }
+      askStream: vi.fn().mockReturnValue(of<AssistantStreamEvent>({ type: 'delta', text: 'Có lớp ' }, {
+        type: 'done', answer: {
+          conversationId: 'c-new', title: 'Lớp tối nay',
+          message: { role: 'MODEL', text: 'Có lớp **Hatha** 18:00.', toolsUsed: ['search_classes', 'propose_booking'],
+            actions: [{ type: 'BOOK_CLASS', scheduleId: 'sch-1', label: 'Hatha – 18:00 – Cầu Giấy' }], createdAt: '' }
+        }
       })),
-      delete: vi.fn()
+      delete: vi.fn(),
+      healthConsent: vi.fn().mockReturnValue(of({ consented: true, updatedAt: '' })),
+      setHealthConsent: vi.fn((on: boolean) => of({ consented: on, updatedAt: '' }))
     };
     TestBed.configureTestingModule({
       imports: [AssistantWidgetComponent],
-      providers: [provideExperimentalZonelessChangeDetection(), provideRouter([]), { provide: ReportAssistantApi, useValue: api }]
+      providers: [provideExperimentalZonelessChangeDetection(), provideRouter([]), { provide: ReportAssistantApi, useValue: api },
+        { provide: ZenConfirmService, useValue: { confirm: vi.fn().mockResolvedValue(true) } }]
     });
     const fixture = TestBed.createComponent(AssistantWidgetComponent);
     fixture.detectChanges();
@@ -57,7 +63,7 @@ describe('AssistantWidgetComponent', () => {
     await page.send();
     fixture.detectChanges();
     expect(api['create']).toHaveBeenCalled();
-    expect(api['ask']).toHaveBeenCalledWith('c-new', 'Tối nay có lớp Hatha không?');
+    expect(api['askStream']).toHaveBeenCalledWith('c-new', 'Tối nay có lớp Hatha không?');
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     el.querySelector<HTMLButtonElement>('[data-action="book"]')!.click();
     expect(navigate).toHaveBeenCalledWith(['/schedule/calendar'], { queryParams: { book: 'sch-1' } });
@@ -66,7 +72,7 @@ describe('AssistantWidgetComponent', () => {
 
   it('keeps a failed question in the box and closes on Escape', async () => {
     const { page } = setup();
-    api['ask'].mockReturnValue(throwError(() => ({ error: { message: 'Bạn đã dùng hết lượt AI hôm nay.' } })));
+    api['askStream'].mockReturnValue(throwError(() => ({ error: { message: 'Bạn đã dùng hết lượt AI hôm nay.' } })));
     page.toggle();
     page.draft.set('Lịch của tôi?');
     await page.send();
@@ -75,5 +81,15 @@ describe('AssistantWidgetComponent', () => {
     expect(page.error()).toBe('Bạn đã dùng hết lượt AI hôm nay.');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(page.open()).toBe(false);
+  });
+
+  it('shows the health switch state and can turn it off without a prompt', async () => {
+    const { fixture, page, el } = setup();
+    page.toggle();
+    fixture.detectChanges();
+    expect(el.querySelector('.health')?.textContent).toContain('Bật');
+    await page.toggleHealthConsent();
+    expect(api['setHealthConsent']).toHaveBeenCalledWith(false);
+    expect(page.healthConsent()).toBe(false);
   });
 });

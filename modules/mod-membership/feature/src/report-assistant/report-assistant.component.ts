@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterModule } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { AssistantAction, AssistantConversation, AssistantMessage, ReportAssistantApi } from '@yoga/mod-membership/data-access';
+import { AssistantAction, AssistantConversation, ReportAssistantApi } from '@yoga/mod-membership/data-access';
 import { AuthService } from '@yoga/platform/auth';
 import { ZEN_UI, ZenConfirmService } from '@yoga/platform/ui';
-import { AnswerBlock, formatAnswer, toolLabel } from './assistant-format';
+import { toolLabel } from './assistant-format';
+import { errorMessage, streamAnswer, streamingView, toView, ViewMessage } from './assistant-chat';
 
 export const STUDENT_SAMPLE_QUESTIONS = [
   'Tối nay có lớp nào ở chi nhánh của tôi?',
@@ -22,24 +23,35 @@ export const SAMPLE_QUESTIONS = [
   'Gói thẻ nào bán chạy nhất 30 ngày qua?'
 ];
 
-interface ViewMessage extends AssistantMessage {
-  blocks: AnswerBlock[];
-  actions: AssistantAction[];
-}
+export const RECEPTIONIST_SAMPLE_QUESTIONS = [
+  'Hôm nay chi nhánh có những lớp nào, lớp nào còn chỗ?',
+  'Lớp 18:00 hôm nay có những ai đã đặt?',
+  'Học viên Hoa còn mấy buổi, thẻ hết hạn khi nào?',
+  'Ngày mai lớp nào đã kín chỗ?'
+];
 
-function errorMessage(err: unknown, fallback: string): string {
-  const body = (err as { error?: { message?: unknown } } | null)?.error;
-  return body && typeof body.message === 'string' && body.message ? body.message : fallback;
-}
+export const INSTRUCTOR_SAMPLE_QUESTIONS = [
+  'Tuần này tôi dạy những lớp nào?',
+  'Lớp tối nay của tôi có bao nhiêu học viên?',
+  'Ai đã điểm danh lớp sáng nay của tôi?',
+  'Ngày mai tôi có lớp nào gần kín chỗ?'
+];
+
+export const HEALTH_CONSENT_TEXT =
+  'Trợ lý sẽ đọc 3 mục có/không trong hồ sơ sức khỏe của bạn (đang chấn thương, bệnh tim/huyết áp, đang mang thai) ' +
+  'để loại các video không phù hợp khi gợi ý bài tập. Ghi chú chi tiết và liên hệ khẩn cấp không được dùng. ' +
+  'Gợi ý không thay cho tư vấn của huấn luyện viên hoặc bác sĩ. Bạn có thể tắt bất cứ lúc nào.';
+
+type Mode = 'manager' | 'student' | 'receptionist' | 'instructor';
 
 /**
- * Trợ lý AI. Chủ chuỗi và quản lý chi nhánh: trợ lý số liệu tra báo cáo. Học viên: trợ lý tìm lớp, thẻ, khóa học,
- * video; khi học viên muốn đặt lớp, trợ lý chỉ đưa nút mở hộp đặt chỗ trên trang Lịch. Backend chọn trợ lý theo vai trò.
+ * Trợ lý AI toàn trang. Backend chọn trợ lý theo vai trò: chủ chuỗi/quản lý (số liệu), học viên (lớp, thẻ, video, đề
+ * xuất đặt chỗ, gợi ý theo sức khỏe khi đồng ý), lễ tân và HLV (lịch lớp, danh sách học viên). Câu trả lời hiện dần.
  */
 @Component({
   selector: 'yoga-report-assistant',
   standalone: true,
-  imports: [CommonModule, FormsModule, ...ZEN_UI],
+  imports: [CommonModule, FormsModule, RouterModule, ...ZEN_UI],
   templateUrl: './report-assistant.component.html',
   styleUrl: './report-assistant.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -59,21 +71,52 @@ export class ReportAssistantComponent implements OnInit {
   readonly asking = signal(false);
   readonly loadingMessages = signal(false);
   readonly error = signal<string | null>(null);
+  readonly healthConsent = signal(false);
+  readonly savingConsent = signal(false);
 
-  readonly student = computed(() => this.auth.isStudent());
-  readonly samples = computed(() => (this.student() ? STUDENT_SAMPLE_QUESTIONS : SAMPLE_QUESTIONS));
+  readonly mode = computed<Mode>(() => {
+    if (this.auth.isStudent()) return 'student';
+    if (this.auth.isReceptionist?.()) return 'receptionist';
+    if (this.auth.isInstructor?.()) return 'instructor';
+    return 'manager';
+  });
+  readonly student = computed(() => this.mode() === 'student');
+  readonly staff = computed(() => this.mode() === 'receptionist' || this.mode() === 'instructor');
+  readonly samples = computed(() => ({
+    manager: SAMPLE_QUESTIONS,
+    student: STUDENT_SAMPLE_QUESTIONS,
+    receptionist: RECEPTIONIST_SAMPLE_QUESTIONS,
+    instructor: INSTRUCTOR_SAMPLE_QUESTIONS
+  })[this.mode()]);
+  readonly heading = computed(() => ({
+    manager: 'Trợ lý số liệu', student: 'Trợ lý An Yên', receptionist: 'Trợ lý lễ tân', instructor: 'Trợ lý huấn luyện viên'
+  })[this.mode()]);
+  readonly subtitle = computed(() => ({
+    manager: 'Hỏi về doanh thu, lớp online và sĩ số bằng câu thường. Trợ lý tra các báo cáo hiện có, chỉ đọc số liệu.',
+    student: 'Hỏi lịch lớp, thẻ tập, khóa học và video bằng câu thường. Trợ lý chỉ tra cứu; bạn tự bấm đặt chỗ.',
+    receptionist: 'Tra lịch lớp của chi nhánh, danh sách học viên từng buổi, thẻ và lịch đặt của học viên. Chỉ tra cứu.',
+    instructor: 'Xem lịch dạy và danh sách học viên các lớp của bạn bằng câu thường. Chỉ tra cứu.'
+  })[this.mode()]);
+  readonly placeholder = computed(() => ({
+    manager: 'Ví dụ: Doanh thu chi nhánh Cầu Giấy tháng 10 so với tháng 9?',
+    student: 'Ví dụ: Tối mai có lớp Hatha nào ở Cầu Giấy?',
+    receptionist: 'Ví dụ: Lớp 18:00 hôm nay còn mấy chỗ, ai đã đặt?',
+    instructor: 'Ví dụ: Tuần này tôi dạy những lớp nào?'
+  })[this.mode()]);
   readonly toolLabel = toolLabel;
-  readonly studentSubtitle = 'Hỏi lịch lớp, thẻ tập, khóa học và video bằng câu thường. Trợ lý chỉ tra cứu; bạn tự bấm đặt chỗ.';
-  readonly managerSubtitle = 'Hỏi về doanh thu, lớp online và sĩ số bằng câu thường. Trợ lý tra các báo cáo hiện có, chỉ đọc số liệu.';
-  readonly studentOff = 'Tính năng đang được chuẩn bị. Bạn vẫn xem lịch và đặt chỗ ở trang Lịch & Đặt Chỗ.';
-  readonly managerOff = 'Quản trị hệ thống cần bật tính năng AI và chọn mô hình cho trợ lý. Trong lúc chờ, bạn vẫn xem được các trang báo cáo.';
+  readonly offText = 'Tính năng đang được chuẩn bị hoặc chưa được quản trị hệ thống bật.';
+  readonly consentText = HEALTH_CONSENT_TEXT;
 
   ngOnInit(): void {
     this.api.status().subscribe({
       next: s => {
-        const on = this.student() ? !!s?.studentChat : !!s?.managerChat;
+        const on = this.student() ? !!s?.studentChat : this.staff() ? !!s?.staffChat : !!s?.managerChat;
         this.enabled.set(on);
-        if (on) this.loadConversations(true);
+        if (!on) return;
+        this.loadConversations(true);
+        if (this.student()) {
+          this.api.healthConsent().subscribe({ next: c => this.healthConsent.set(!!c?.consented), error: () => undefined });
+        }
       },
       error: () => this.enabled.set(false)
     });
@@ -98,7 +141,7 @@ export class ReportAssistantComponent implements OnInit {
     this.api.messages(id).subscribe({
       next: list => {
         this.loadingMessages.set(false);
-        this.messages.set((list ?? []).map(m => this.view(m)));
+        this.messages.set((list ?? []).map(toView));
         this.scrollToEnd();
       },
       error: err => {
@@ -128,7 +171,7 @@ export class ReportAssistantComponent implements OnInit {
     }
   }
 
-  /** Creates the conversation on the first question, then waits for the answer (the assistant may query several reports). */
+  /** Creates the conversation on the first question, then streams the answer as the assistant writes it. */
   async send(): Promise<void> {
     const text = this.draft().trim();
     if (!text || this.asking()) return;
@@ -139,7 +182,8 @@ export class ReportAssistantComponent implements OnInit {
     this.asking.set(true);
     this.error.set(null);
     this.draft.set('');
-    this.messages.update(list => [...list, this.view({ role: 'USER', text, toolsUsed: [], actions: [], createdAt: new Date().toISOString() })]);
+    this.messages.update(list => [...list, toView({ role: 'USER', text, toolsUsed: [], actions: [], createdAt: new Date().toISOString() }),
+      streamingView('', null)]);
     this.scrollToEnd();
     try {
       let id = this.activeId();
@@ -149,16 +193,19 @@ export class ReportAssistantComponent implements OnInit {
         this.activeId.set(id);
         this.conversations.update(list => [created, ...list]);
       }
-      const answer = await firstValueFrom(this.api.ask(id, text));
-      this.messages.update(list => [...list, this.view(answer.message)]);
+      const answer = await streamAnswer(this.api, id, text, (shown, tool) => {
+        this.messages.update(list => [...list.slice(0, -1), streamingView(shown, tool)]);
+        this.scrollToEnd();
+      });
+      this.messages.update(list => [...list.slice(0, -1), toView(answer.message)]);
       this.conversations.update(list => {
         const current = list.find(c => c.id === id);
         const updated = { ...(current ?? { id: id!, createdAt: new Date().toISOString() }), title: answer.title, lastMessageAt: new Date().toISOString() };
         return [updated as AssistantConversation, ...list.filter(c => c.id !== id)];
       });
     } catch (err) {
-      // The question was not stored: take it back out and keep it in the box to retry.
-      this.messages.update(list => list.slice(0, -1));
+      // The question was not stored: take it (and the half-written answer) back out and keep it in the box to retry.
+      this.messages.update(list => list.slice(0, -2));
       this.draft.set(text);
       this.error.set(errorMessage(err, 'Trợ lý chưa trả lời được. Vui lòng thử lại.'));
     } finally {
@@ -179,20 +226,31 @@ export class ReportAssistantComponent implements OnInit {
     });
   }
 
+  /** Turning on asks for confirmation with what is read; turning off is immediate. */
+  async toggleHealthConsent(): Promise<void> {
+    if (this.savingConsent()) return;
+    const next = !this.healthConsent();
+    if (next) {
+      const ok = await this.confirm.confirm({
+        title: 'Gợi ý theo sức khỏe',
+        message: this.consentText,
+        confirmText: 'Đồng ý và bật',
+        type: 'info'
+      });
+      if (!ok) return;
+    }
+    this.savingConsent.set(true);
+    this.api.setHealthConsent(next).subscribe({
+      next: c => { this.savingConsent.set(false); this.healthConsent.set(!!c?.consented); },
+      error: err => { this.savingConsent.set(false); this.error.set(errorMessage(err, 'Không lưu được lựa chọn.')); }
+    });
+  }
+
   /** Opens the normal booking dialog on the calendar; the student picks the pass and confirms there. */
   book(action: AssistantAction): void {
     if (action.type === 'BOOK_CLASS' && action.scheduleId) {
       void this.router.navigate(['/schedule/calendar'], { queryParams: { book: action.scheduleId } });
     }
-  }
-
-  private view(m: AssistantMessage): ViewMessage {
-    return {
-      ...m,
-      toolsUsed: m.toolsUsed ?? [],
-      actions: (m.actions ?? []).filter(a => a?.type === 'BOOK_CLASS' && !!a.scheduleId),
-      blocks: m.role === 'MODEL' ? formatAnswer(m.text) : []
-    };
   }
 
   private scrollToEnd(): void {

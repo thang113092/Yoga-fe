@@ -112,3 +112,23 @@
   .thread { max-height: none; }
   .bubble { max-width: 100%; }
 }
+
+.health {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  border-bottom: 1px solid var(--color-border-subtle);
+  span { flex: 1; }
+  &.is-on { color: var(--color-primary); background: var(--color-primary-soft); }
+}
+.health__link { color: var(--color-primary); font-weight: var(--weight-medium); text-decoration: none; &:hover { text-decoration: underline; } }
+.bubble--model.is-streaming p:last-of-type::after {
+  content: '▍';
+  margin-left: 1px;
+  animation: caret 1s steps(2) infinite;
+  color: var(--color-text-muted);
+}
+@keyframes caret { 50% { opacity: 0; } }

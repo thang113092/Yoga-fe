@@ -241,7 +241,7 @@ describe('buildNavGroups', () => {
   it('gives instructors check-in, video and payroll', () => {
     const groups = buildNavGroups(role({ isInstructor: true }));
     expect(summary(groups)).toEqual([
-      'Lịch Học: Khóa Học, Điểm Danh',
+      'Lịch Học: Khóa Học, Điểm Danh, Trợ Lý AI',
       'Video: Video',
       'Kinh Doanh: Gói Thẻ Tập',
       'Quản Trị: Thù Lao HLV, Chi Nhánh'
@@ -251,7 +251,7 @@ describe('buildNavGroups', () => {
   it('gives receptionists students and the POS counter', () => {
     const groups = buildNavGroups(role({ isReceptionist: true, canAccessPos: true }));
     expect(summary(groups)).toEqual([
-      'Lịch Học: Khóa Học',
+      'Lịch Học: Khóa Học, Trợ Lý AI',
       'Kinh Doanh: Bán Thẻ POS, Gói Thẻ Tập',
       'Quản Trị: Học Viên, Chi Nhánh'
     ]);
@@ -260,7 +260,7 @@ describe('buildNavGroups', () => {
   it('groups the student portal into personal and explore menus', () => {
     const groups = buildNavGroups(role({ canAccessStudentPortal: true }));
     expect(summary(groups)).toEqual([
-      'Của Tôi: Thẻ Của Tôi, Lịch Sử Tập, Trợ Lý AI',
+      'Của Tôi: Thẻ Của Tôi, Lịch Sử Tập, Hồ Sơ Sức Khỏe, Trợ Lý AI',
       'Lịch & Đặt Chỗ: Lịch & Đặt Chỗ',
       'Khóa Học: Khóa Học',
       'Thư Viện Video: Thư Viện Video',

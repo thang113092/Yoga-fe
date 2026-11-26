@@ -1,0 +1,219 @@
+<div class="zen-page health-profile">
+  <zen-page-header eyebrow="Của tôi" heading="Hồ sơ sức khỏe"
+    subtitle="Giúp huấn luyện viên hiểu cơ thể bạn, cảnh báo bài tập không phù hợp và gợi ý video an toàn hơn." />
+
+  @if (loading()) {
+    <zen-loading message="Đang tải hồ sơ..." />
+  } @else {
+    @let f = form();
+    <div class="layout">
+      <div class="main">
+        <!-- 1. Personal -->
+        <zen-card>
+          <h2 class="block__title"><span class="step">1</span> Thông tin cá nhân</h2>
+          <div class="grid4">
+            <label class="zen-field">
+              <span class="zen-label">Ngày sinh</span>
+              <input class="zen-control" type="date" data-field="dob" [max]="today" [ngModel]="f.dob" (ngModelChange)="patch({ dob: $event ?? '' })" />
+              @if (age() != null) { <span class="zen-hint">{{ age() }} tuổi</span> }
+            </label>
+            <div class="zen-field">
+              <span class="zen-label">Giới tính</span>
+              <div class="zen-segmented seg" role="group" aria-label="Giới tính">
+                @for (g of genders; track g.value) {
+                  <button type="button" [class.is-active]="f.gender === g.value" (click)="patch({ gender: f.gender === g.value ? '' : $any(g.value) })">{{ g.label }}</button>
+                }
+              </div>
+            </div>
+            <label class="zen-field">
+              <span class="zen-label">Chiều cao (cm)</span>
+              <input class="zen-control" type="number" min="50" max="250" step="0.5" inputmode="decimal" [ngModel]="f.heightCm" (ngModelChange)="num('heightCm', $event)" />
+            </label>
+            <label class="zen-field">
+              <span class="zen-label">Cân nặng (kg)</span>
+              <input class="zen-control" type="number" min="20" max="300" step="0.1" inputmode="decimal" [ngModel]="f.weightKg" (ngModelChange)="num('weightKg', $event)" />
+              @if (bmi() != null) { <span class="zen-hint">BMI {{ bmi() }}</span> }
+            </label>
+          </div>
+        </zen-card>
+
+        <!-- 2. Practice -->
+        <zen-card>
+          <h2 class="block__title"><span class="step">2</span> Kinh nghiệm và mục tiêu tập</h2>
+          <div class="zen-field">
+            <span class="zen-label">Bạn đã tập yoga bao lâu?</span>
+            <div class="chips">
+              @for (e of experiences; track e.value) {
+                <button type="button" class="zen-chip" [class.is-active]="f.experienceLevel === e.value" [attr.aria-pressed]="f.experienceLevel === e.value"
+                        (click)="patch({ experienceLevel: f.experienceLevel === e.value ? '' : e.value })">{{ e.label }}</button>
+              }
+            </div>
+          </div>
+          <div class="zen-field">
+            <span class="zen-label">Cường độ bạn muốn</span>
+            <div class="chips">
+              @for (i of intensities; track i.value) {
+                <button type="button" class="zen-chip" [class.is-active]="f.preferredIntensity === i.value" [attr.aria-pressed]="f.preferredIntensity === i.value"
+                        (click)="patch({ preferredIntensity: f.preferredIntensity === i.value ? '' : i.value })">{{ i.label }}</button>
+              }
+            </div>
+          </div>
+          <div class="zen-field">
+            <span class="zen-label">Mục tiêu (chọn nhiều)</span>
+            <div class="chips">
+              @for (g of goals; track g.code) {
+                <button type="button" class="zen-chip" [class.is-active]="f.goals.includes(g.code)" [attr.aria-pressed]="f.goals.includes(g.code)"
+                        (click)="toggle('goals', g.code)">{{ g.label }}</button>
+              }
+            </div>
+          </div>
+        </zen-card>
+
+        <!-- 3. Health -->
+        <zen-card>
+          <h2 class="block__title"><span class="step">3</span> Tình trạng sức khỏe</h2>
+          <p class="zen-hint lead">Chọn những gì đúng với bạn lúc này. Không có thì để trống.</p>
+
+          <div class="zen-field">
+            <span class="zen-label">Bệnh nền</span>
+            <div class="chips">
+              @for (c of conditions; track c.code) {
+                <button type="button" class="zen-chip" data-field="condition" [class.is-active]="f.conditions.includes(c.code)" [attr.aria-pressed]="f.conditions.includes(c.code)"
+                        (click)="toggle('conditions', c.code)">{{ c.label }}</button>
+              }
+            </div>
+          </div>
+
+          <div class="zen-field">
+            <span class="zen-label">Vùng đang đau hoặc chấn thương</span>
+            <div class="chips">
+              @for (a of painAreas; track a.code) {
+                <button type="button" class="zen-chip" data-field="pain" [class.is-active]="f.painAreas.includes(a.code)" [attr.aria-pressed]="f.painAreas.includes(a.code)"
+                        (click)="toggle('painAreas', a.code)">{{ a.label }}</button>
+              }
+            </div>
+            @if (f.painAreas.length) {
+              <textarea class="zen-control sub" rows="2" maxlength="500" [ngModel]="f.injuryDetails" (ngModelChange)="patch({ injuryDetails: $event })"
+                        placeholder="Mô tả thêm: đau khi nào, mức độ, đang điều trị gì..."></textarea>
+            }
+          </div>
+
+          <div class="checks">
+            <label class="zen-check">
+              <input type="checkbox" data-field="surgery" [checked]="f.recentSurgery" (change)="patch({ recentSurgery: !f.recentSurgery })" />
+              <span>Phẫu thuật trong 12 tháng gần đây</span>
+            </label>
+            @if (f.recentSurgery) {
+              <input class="zen-control sub" maxlength="500" [ngModel]="f.surgeryDetails" (ngModelChange)="patch({ surgeryDetails: $event })"
+                     placeholder="Ví dụ: mổ dây chằng gối phải, tháng 3/2026" />
+            }
+
+            @if (canBePregnant()) {
+              <label class="zen-check">
+                <input type="checkbox" data-field="pregnant" [checked]="f.isPregnant" (change)="patch({ isPregnant: !f.isPregnant })" />
+                <span>Đang mang thai</span>
+              </label>
+              @if (f.isPregnant) {
+                <label class="zen-field sub week">
+                  <span class="zen-label">Tuần thai (nếu biết)</span>
+                  <input class="zen-control" type="number" min="1" max="45" inputmode="numeric" [ngModel]="f.pregnancyWeek" (ngModelChange)="num('pregnancyWeek', $event)" />
+                </label>
+              }
+              <label class="zen-check">
+                <input type="checkbox" data-field="postpartum" [checked]="f.postpartum" (change)="patch({ postpartum: !f.postpartum })" />
+                <span>Mới sinh trong 6 tháng</span>
+              </label>
+            }
+          </div>
+
+          <div class="zen-form-grid">
+            <label class="zen-field">
+              <span class="zen-label">Thuốc đang dùng</span>
+              <input class="zen-control" maxlength="500" [ngModel]="f.medications" (ngModelChange)="patch({ medications: $event })" placeholder="Ví dụ: thuốc huyết áp, insulin" />
+            </label>
+            <label class="zen-field">
+              <span class="zen-label">Dị ứng</span>
+              <input class="zen-control" maxlength="300" [ngModel]="f.allergies" (ngModelChange)="patch({ allergies: $event })" placeholder="Ví dụ: tinh dầu, latex" />
+            </label>
+          </div>
+
+          <div class="zen-field">
+            <span class="zen-label">Bác sĩ đã đồng ý cho bạn tập yoga?</span>
+            <div class="chips">
+              <button type="button" class="zen-chip" [class.is-active]="f.doctorClearance === 'YES'" (click)="patch({ doctorClearance: f.doctorClearance === 'YES' ? '' : 'YES' })">Đã đồng ý</button>
+              <button type="button" class="zen-chip" [class.is-active]="f.doctorClearance === 'NO'" (click)="patch({ doctorClearance: f.doctorClearance === 'NO' ? '' : 'NO' })">Chưa hỏi / chưa đồng ý</button>
+            </div>
+          </div>
+        </zen-card>
+
+        <!-- 4. Emergency -->
+        <zen-card>
+          <h2 class="block__title"><span class="step">4</span> Liên hệ khẩn cấp</h2>
+          <div class="grid3">
+            <label class="zen-field">
+              <span class="zen-label">Họ tên</span>
+              <input class="zen-control" maxlength="100" [ngModel]="f.emergencyContactName" (ngModelChange)="patch({ emergencyContactName: $event })" />
+            </label>
+            <label class="zen-field">
+              <span class="zen-label">Mối quan hệ</span>
+              <input class="zen-control" maxlength="50" list="relations" [ngModel]="f.emergencyContactRelation" (ngModelChange)="patch({ emergencyContactRelation: $event })"
+                     placeholder="Bố, mẹ, vợ, chồng..." />
+              <datalist id="relations"><option value="Bố"></option><option value="Mẹ"></option><option value="Vợ"></option><option value="Chồng"></option>
+                <option value="Anh/chị/em"></option><option value="Con"></option><option value="Bạn"></option></datalist>
+            </label>
+            <label class="zen-field">
+              <span class="zen-label">Số điện thoại</span>
+              <input class="zen-control" type="tel" maxlength="20" [ngModel]="f.emergencyContactPhone" (ngModelChange)="patch({ emergencyContactPhone: $event })" />
+            </label>
+          </div>
+        </zen-card>
+
+        <!-- 5. Notes -->
+        <zen-card>
+          <h2 class="block__title"><span class="step">5</span> Ghi chú cho huấn luyện viên</h2>
+          <textarea class="zen-control" rows="3" maxlength="1000" [ngModel]="f.medicalNotes" (ngModelChange)="patch({ medicalNotes: $event })"
+                    placeholder="Điều bạn muốn HLV biết thêm: tư thế khiến bạn khó chịu, chỉ định của bác sĩ..."></textarea>
+        </zen-card>
+
+        @if (error()) {
+          <zen-alert tone="danger" dismissible (dismissed)="error.set(null)">{{ error() }}</zen-alert>
+        }
+        <div class="actions">
+          @if (saved()?.updatedAt) {
+            <span class="zen-hint">Cập nhật lần cuối {{ saved()!.updatedAt | date: 'dd/MM/yyyy HH:mm' }}</span>
+          }
+          <button type="button" class="zen-btn zen-btn--primary" data-action="save" (click)="save()" [disabled]="saving()">
+            {{ saving() ? 'Đang lưu...' : 'Lưu hồ sơ' }}
+          </button>
+        </div>
+      </div>
+
+      <aside class="side">
+        <zen-card>
+          <p class="side__title"><zen-icon name="shield-check" [size]="16" /> Thông tin được dùng thế nào?</p>
+          <ul class="side__list">
+            <li>Khi bạn xem video có lưu ý không phù hợp với chấn thương, tim mạch/huyết áp hoặc thai kỳ, ứng dụng cảnh báo trước.</li>
+            <li>Chỉ bạn xem và sửa được hồ sơ này trong ứng dụng.</li>
+            <li>Thông tin không thay cho tư vấn của bác sĩ. Hãy báo huấn luyện viên trước buổi tập nếu bạn đang đau hoặc không khỏe.</li>
+          </ul>
+        </zen-card>
+
+        @if (aiAvailable()) {
+          <zen-card class="ai" [class.is-on]="aiConsent()">
+            <p class="side__title"><zen-icon name="sparkles" [size]="16" /> Gợi ý theo sức khỏe (Trợ lý AI)</p>
+            <p class="zen-hint">
+              Nếu bật, trợ lý AI chỉ đọc 3 mục có/không suy ra từ hồ sơ (có vùng đau/chấn thương, có bệnh tim/huyết áp, đang mang thai)
+              để loại video không phù hợp. Các thông tin khác trên trang này không gửi cho AI.
+            </p>
+            <div class="ai__row">
+              <span>Đang <strong>{{ aiConsent() ? 'bật' : 'tắt' }}</strong></span>
+              <button type="button" class="zen-btn zen-btn--outline zen-btn--sm" data-action="ai-consent" (click)="toggleAiConsent()" [disabled]="savingConsent()">
+                {{ aiConsent() ? 'Tắt' : 'Bật' }}
+              </button>
+            </div>
+          </zen-card>
+        }
+      </aside>
+    </div>
+  }
+</div>

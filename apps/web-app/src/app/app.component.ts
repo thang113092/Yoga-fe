@@ -53,6 +53,7 @@ export function buildNavGroups(a: NavAuth): NavGroup[] {
       { id: 'mine', label: 'Của Tôi', icon: 'user', items: [
         { link: '/membership/my-passes', label: 'Thẻ Của Tôi', icon: 'shield-check', hint: 'Thẻ tập đang dùng và hạn dùng' },
         { link: '/membership/history', label: 'Lịch Sử Tập', icon: 'clock', hint: 'Các buổi đã đặt và đã tập' },
+        { link: '/membership/health-profile', label: 'Hồ Sơ Sức Khỏe', icon: 'heart', hint: 'Chấn thương, tim mạch, mang thai, liên hệ khẩn cấp' },
         { link: '/membership/assistant', label: 'Trợ Lý AI', icon: 'sparkles', hint: 'Hỏi lịch lớp, thẻ tập, khóa học, video' }
       ] },
       { id: 'calendar', label: calendar.label, icon: calendar.icon, items: [calendar] },
@@ -75,7 +76,8 @@ export function buildNavGroups(a: NavAuth): NavGroup[] {
       courses,
       ...(a.canManageClasses() ? [subjects] : []),
       ...(!managers && !a.isReceptionist() && !a.isInstructor() ? [calendar] : []),
-      ...(a.isInstructor() ? [{ link: '/schedule/check-in', label: 'Điểm Danh', icon: 'check-square', hint: 'Quét mã học viên vào lớp' } as NavLink] : [])
+      ...(a.isInstructor() ? [{ link: '/schedule/check-in', label: 'Điểm Danh', icon: 'check-square', hint: 'Quét mã học viên vào lớp' } as NavLink] : []),
+      ...(a.isReceptionist() || a.isInstructor() ? [{ link: '/membership/assistant', label: 'Trợ Lý AI', icon: 'sparkles', hint: 'Tra lịch lớp, danh sách học viên' } as NavLink] : [])
     ] },
     { id: 'videos', label: 'Video', icon: 'play', items: managers || a.isInstructor() ? [
       { link: '/videos/manage', label: 'Video', icon: 'play', hint: 'Quản lý thư viện video' }

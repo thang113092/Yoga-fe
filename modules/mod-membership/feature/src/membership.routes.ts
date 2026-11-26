@@ -25,6 +25,12 @@ export const MEMBERSHIP_ROUTES: Routes = [
     title: 'Gói Thẻ Tập & Bảng Giá - An Yên Yoga'
   },
   {
+    path: 'health-profile',
+    canActivate: [roleGuard(['STUDENT'])],
+    loadComponent: () => import('./health-profile/health-profile.component').then(m => m.HealthProfileComponent),
+    title: 'Hồ Sơ Sức Khỏe - An Yên Yoga'
+  },
+  {
     path: 'my-passes',
     canActivate: [roleGuard(['STUDENT'])],
     loadComponent: () => import('./student-passes/student-passes.component').then(m => m.StudentPassesComponent),
@@ -56,7 +62,7 @@ export const MEMBERSHIP_ROUTES: Routes = [
   },
   {
     path: 'assistant',
-    canActivate: [roleGuard(['SUPER_ADMIN', 'BRANCH_MANAGER', 'STUDENT'])],
+    canActivate: [roleGuard(['SUPER_ADMIN', 'BRANCH_MANAGER', 'STUDENT', 'RECEPTIONIST', 'INSTRUCTOR'])],
     loadComponent: () => import('./report-assistant/report-assistant.component').then(m => m.ReportAssistantComponent),
     title: 'Trợ Lý AI - An Yên Yoga'
   }

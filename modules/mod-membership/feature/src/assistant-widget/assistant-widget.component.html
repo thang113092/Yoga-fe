@@ -22,6 +22,14 @@
         </div>
       </header>
 
+      <div class="health" [class.is-on]="healthConsent()">
+        <zen-icon name="heart" [size]="13" />
+        <span>Gợi ý theo sức khỏe: <strong>{{ healthConsent() ? 'Bật' : 'Tắt' }}</strong></span>
+        <button type="button" class="health__toggle" data-action="health-profile" (click)="openHealthProfile()" title="Khai chấn thương, tim mạch, mang thai">Hồ sơ</button>
+        <button type="button" class="health__toggle" data-action="health" (click)="toggleHealthConsent()" [disabled]="savingConsent()"
+                [title]="consentText">{{ healthConsent() ? 'Tắt' : 'Bật' }}</button>
+      </div>
+
       <div class="thread" #thread aria-live="polite">
         @if (loading()) {
           <p class="hint">Đang tải hội thoại...</p>
@@ -36,8 +44,11 @@
         @for (m of messages(); track $index) {
           @if (m.role === 'USER') {
             <div class="bubble bubble--user">{{ m.text }}</div>
+          } @else if (m.streaming && !m.text) {
+            <div class="bubble bubble--model bubble--waiting" data-testid="waiting"><span class="dots"><i></i><i></i><i></i></span>
+              {{ m.tool ? 'Đang tra: ' + toolLabel(m.tool) + '...' : 'Đang suy nghĩ...' }}</div>
           } @else {
-            <div class="bubble bubble--model" data-testid="answer">
+            <div class="bubble bubble--model" [class.is-streaming]="m.streaming" data-testid="answer">
               @for (b of m.blocks; track $index) {
                 <p [class.is-bullet]="b.kind === 'li'">@for (r of b.runs; track $index) {@if (r.bold) {<strong>{{ r.text }}</strong>} @else {<span>{{ r.text }}</span>}}</p>
               }
@@ -53,9 +64,6 @@
             </div>
           }
         }
-        @if (asking()) {
-          <div class="bubble bubble--model bubble--waiting"><span class="dots"><i></i><i></i><i></i></span> Đang tra cứu...</div>
-        }
       </div>
 
       @if (error()) {
@@ -69,7 +77,7 @@
           <zen-icon name="send" [size]="16" />
         </button>
       </form>
-      <p class="note">AI có thể sai; không tư vấn sức khỏe.</p>
+      <p class="note">AI có thể sai; gợi ý không thay cho tư vấn của HLV hoặc bác sĩ.</p>
     </section>
   }
 

@@ -3,24 +3,15 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { AssistantAction, AssistantMessage, ReportAssistantApi } from '@yoga/mod-membership/data-access';
-import { ZEN_UI } from '@yoga/platform/ui';
-import { AnswerBlock, formatAnswer, toolLabel } from '../report-assistant/assistant-format';
-import { STUDENT_SAMPLE_QUESTIONS } from '../report-assistant/report-assistant.component';
-
-interface ViewMessage extends AssistantMessage {
-  blocks: AnswerBlock[];
-  actions: AssistantAction[];
-}
-
-function errorMessage(err: unknown, fallback: string): string {
-  const body = (err as { error?: { message?: unknown } } | null)?.error;
-  return body && typeof body.message === 'string' && body.message ? body.message : fallback;
-}
+import { AssistantAction, ReportAssistantApi } from '@yoga/mod-membership/data-access';
+import { ZEN_UI, ZenConfirmService } from '@yoga/platform/ui';
+import { toolLabel } from '../report-assistant/assistant-format';
+import { errorMessage, streamAnswer, streamingView, toView, ViewMessage } from '../report-assistant/assistant-chat';
+import { HEALTH_CONSENT_TEXT, STUDENT_SAMPLE_QUESTIONS } from '../report-assistant/report-assistant.component';
 
 /**
  * Nút chat AI nổi ở góc phải dưới cho học viên. Bấm vào mở khung chat nhỏ ngay tại chỗ; hội thoại dùng chung với
- * trang Trợ Lý AI (mở lại hội thoại gần nhất). Ẩn hẳn khi backend chưa bật trợ lý học viên.
+ * trang Trợ Lý AI (mở lại hội thoại gần nhất); câu trả lời hiện dần. Ẩn hẳn khi backend chưa bật trợ lý học viên.
  */
 @Component({
   selector: 'yoga-assistant-widget',
@@ -34,6 +25,7 @@ function errorMessage(err: unknown, fallback: string): string {
 export class AssistantWidgetComponent implements OnInit {
   private readonly api = inject(ReportAssistantApi);
   private readonly router = inject(Router);
+  private readonly confirm = inject(ZenConfirmService);
   private readonly thread = viewChild<ElementRef<HTMLElement>>('thread');
   private readonly input = viewChild<ElementRef<HTMLTextAreaElement>>('input');
 
@@ -45,9 +37,12 @@ export class AssistantWidgetComponent implements OnInit {
   readonly asking = signal(false);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
+  readonly healthConsent = signal(false);
+  readonly savingConsent = signal(false);
 
   readonly samples = STUDENT_SAMPLE_QUESTIONS;
   readonly toolLabel = toolLabel;
+  readonly consentText = HEALTH_CONSENT_TEXT;
   private loaded = false;
 
   ngOnInit(): void {
@@ -77,6 +72,7 @@ export class AssistantWidgetComponent implements OnInit {
   private loadLatest(): void {
     this.loaded = true;
     this.loading.set(true);
+    this.api.healthConsent().subscribe({ next: c => this.healthConsent.set(!!c?.consented), error: () => undefined });
     this.api.conversations().subscribe({
       next: list => {
         const latest = list?.[0];
@@ -88,7 +84,7 @@ export class AssistantWidgetComponent implements OnInit {
         this.api.messages(latest.id).subscribe({
           next: msgs => {
             this.loading.set(false);
-            this.messages.set((msgs ?? []).map(m => this.view(m)));
+            this.messages.set((msgs ?? []).map(toView));
             this.scrollToEnd();
           },
           error: err => {
@@ -135,7 +131,8 @@ export class AssistantWidgetComponent implements OnInit {
     this.asking.set(true);
     this.error.set(null);
     this.draft.set('');
-    this.messages.update(list => [...list, this.view({ role: 'USER', text, toolsUsed: [], actions: [], createdAt: new Date().toISOString() })]);
+    this.messages.update(list => [...list, toView({ role: 'USER', text, toolsUsed: [], actions: [], createdAt: new Date().toISOString() }),
+      streamingView('', null)]);
     this.scrollToEnd();
     try {
       let id = this.conversationId();
@@ -143,10 +140,13 @@ export class AssistantWidgetComponent implements OnInit {
         id = (await firstValueFrom(this.api.create())).id;
         this.conversationId.set(id);
       }
-      const answer = await firstValueFrom(this.api.ask(id, text));
-      this.messages.update(list => [...list, this.view(answer.message)]);
+      const answer = await streamAnswer(this.api, id, text, (shown, tool) => {
+        this.messages.update(list => [...list.slice(0, -1), streamingView(shown, tool)]);
+        this.scrollToEnd();
+      });
+      this.messages.update(list => [...list.slice(0, -1), toView(answer.message)]);
     } catch (err) {
-      this.messages.update(list => list.slice(0, -1));
+      this.messages.update(list => list.slice(0, -2));
       this.draft.set(text);
       this.error.set(errorMessage(err, 'Trợ lý chưa trả lời được. Vui lòng thử lại.'));
     } finally {
@@ -156,6 +156,21 @@ export class AssistantWidgetComponent implements OnInit {
     }
   }
 
+  /** Turning on asks for confirmation with exactly what is read; turning off is immediate. */
+  async toggleHealthConsent(): Promise<void> {
+    if (this.savingConsent()) return;
+    const next = !this.healthConsent();
+    if (next) {
+      const ok = await this.confirm.confirm({ title: 'Gợi ý theo sức khỏe', message: this.consentText, confirmText: 'Đồng ý và bật', type: 'info' });
+      if (!ok) return;
+    }
+    this.savingConsent.set(true);
+    this.api.setHealthConsent(next).subscribe({
+      next: c => { this.savingConsent.set(false); this.healthConsent.set(!!c?.consented); },
+      error: err => { this.savingConsent.set(false); this.error.set(errorMessage(err, 'Không lưu được lựa chọn.')); }
+    });
+  }
+
   /** Opens the usual booking dialog on the calendar; the student picks the pass and confirms there. */
   book(action: AssistantAction): void {
     if (action.type !== 'BOOK_CLASS' || !action.scheduleId) return;
@@ -163,18 +178,14 @@ export class AssistantWidgetComponent implements OnInit {
     void this.router.navigate(['/schedule/calendar'], { queryParams: { book: action.scheduleId } });
   }
 
+  openHealthProfile(): void {
+    this.open.set(false);
+    void this.router.navigate(['/membership/health-profile']);
+  }
+
   openFullPage(): void {
     this.open.set(false);
     void this.router.navigate(['/membership/assistant']);
-  }
-
-  private view(m: AssistantMessage): ViewMessage {
-    return {
-      ...m,
-      toolsUsed: m.toolsUsed ?? [],
-      actions: (m.actions ?? []).filter(a => a?.type === 'BOOK_CLASS' && !!a.scheduleId),
-      blocks: m.role === 'MODEL' ? formatAnswer(m.text) : []
-    };
   }
 
   private scrollToEnd(): void {
