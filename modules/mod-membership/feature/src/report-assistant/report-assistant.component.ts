@@ -42,7 +42,34 @@ export const HEALTH_CONSENT_TEXT =
   'để loại các video không phù hợp khi gợi ý bài tập. Ghi chú chi tiết và liên hệ khẩn cấp không được dùng. ' +
   'Gợi ý không thay cho tư vấn của huấn luyện viên hoặc bác sĩ. Bạn có thể tắt bất cứ lúc nào.';
 
-type Mode = 'manager' | 'student' | 'receptionist' | 'instructor';
+export type AssistantMode = 'manager' | 'student' | 'receptionist' | 'instructor';
+type Mode = AssistantMode;
+
+/** Which assistant the signed-in user gets; the backend picks the same one from the role. */
+export function assistantModeOf(auth: Pick<AuthService, 'isStudent'> & Partial<Pick<AuthService, 'isReceptionist' | 'isInstructor'>>): AssistantMode {
+  if (auth.isStudent()) return 'student';
+  if (auth.isReceptionist?.()) return 'receptionist';
+  if (auth.isInstructor?.()) return 'instructor';
+  return 'manager';
+}
+
+/** Whether the backend has the assistant for this mode switched on. */
+export function assistantEnabledFor(mode: AssistantMode, s: { studentChat?: boolean; staffChat?: boolean; managerChat?: boolean } | null | undefined): boolean {
+  if (mode === 'student') return !!s?.studentChat;
+  if (mode === 'receptionist' || mode === 'instructor') return !!s?.staffChat;
+  return !!s?.managerChat;
+}
+
+export const ASSISTANT_SAMPLES: Record<AssistantMode, string[]> = {
+  manager: SAMPLE_QUESTIONS,
+  student: STUDENT_SAMPLE_QUESTIONS,
+  receptionist: RECEPTIONIST_SAMPLE_QUESTIONS,
+  instructor: INSTRUCTOR_SAMPLE_QUESTIONS
+};
+
+export const ASSISTANT_HEADINGS: Record<AssistantMode, string> = {
+  manager: 'Trợ lý số liệu', student: 'Trợ lý An Yên', receptionist: 'Trợ lý lễ tân', instructor: 'Trợ lý huấn luyện viên'
+};
 
 /**
  * Trợ lý AI toàn trang. Backend chọn trợ lý theo vai trò: chủ chuỗi/quản lý (số liệu), học viên (lớp, thẻ, video, đề
@@ -74,23 +101,11 @@ export class ReportAssistantComponent implements OnInit {
   readonly healthConsent = signal(false);
   readonly savingConsent = signal(false);
 
-  readonly mode = computed<Mode>(() => {
-    if (this.auth.isStudent()) return 'student';
-    if (this.auth.isReceptionist?.()) return 'receptionist';
-    if (this.auth.isInstructor?.()) return 'instructor';
-    return 'manager';
-  });
+  readonly mode = computed<Mode>(() => assistantModeOf(this.auth));
   readonly student = computed(() => this.mode() === 'student');
   readonly staff = computed(() => this.mode() === 'receptionist' || this.mode() === 'instructor');
-  readonly samples = computed(() => ({
-    manager: SAMPLE_QUESTIONS,
-    student: STUDENT_SAMPLE_QUESTIONS,
-    receptionist: RECEPTIONIST_SAMPLE_QUESTIONS,
-    instructor: INSTRUCTOR_SAMPLE_QUESTIONS
-  })[this.mode()]);
-  readonly heading = computed(() => ({
-    manager: 'Trợ lý số liệu', student: 'Trợ lý An Yên', receptionist: 'Trợ lý lễ tân', instructor: 'Trợ lý huấn luyện viên'
-  })[this.mode()]);
+  readonly samples = computed(() => ASSISTANT_SAMPLES[this.mode()]);
+  readonly heading = computed(() => ASSISTANT_HEADINGS[this.mode()]);
   readonly subtitle = computed(() => ({
     manager: 'Hỏi về doanh thu, lớp online và sĩ số bằng câu thường. Trợ lý tra các báo cáo hiện có, chỉ đọc số liệu.',
     student: 'Hỏi lịch lớp, thẻ tập, khóa học và video bằng câu thường. Trợ lý chỉ tra cứu; bạn tự bấm đặt chỗ.',
@@ -110,7 +125,7 @@ export class ReportAssistantComponent implements OnInit {
   ngOnInit(): void {
     this.api.status().subscribe({
       next: s => {
-        const on = this.student() ? !!s?.studentChat : this.staff() ? !!s?.staffChat : !!s?.managerChat;
+        const on = assistantEnabledFor(this.mode(), s);
         this.enabled.set(on);
         if (!on) return;
         this.loadConversations(true);

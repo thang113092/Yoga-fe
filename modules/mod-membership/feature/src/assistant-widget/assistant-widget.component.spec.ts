@@ -3,15 +3,17 @@ import { provideExperimentalZonelessChangeDetection } from '@angular/core';
 import { provideRouter, Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { AssistantStreamEvent, ReportAssistantApi } from '@yoga/mod-membership/data-access';
+import { AuthService } from '@yoga/platform/auth';
 import { ZenConfirmService } from '@yoga/platform/ui';
 import { AssistantWidgetComponent } from './assistant-widget.component';
 
 describe('AssistantWidgetComponent', () => {
   let api: Record<string, ReturnType<typeof vi.fn>>;
 
-  function setup(studentChat = true, conversations: unknown[] = []) {
+  function setup(studentChat = true, conversations: unknown[] = [], role: 'student' | 'receptionist' | 'instructor' | 'manager' = 'student',
+    staffChat = false, managerChat = false) {
     api = {
-      status: vi.fn().mockReturnValue(of({ videoTagging: false, managerChat: false, studentChat })),
+      status: vi.fn().mockReturnValue(of({ videoTagging: false, managerChat, studentChat, staffChat })),
       conversations: vi.fn().mockReturnValue(of(conversations)),
       messages: vi.fn().mockReturnValue(of([
         { role: 'USER', text: 'Thẻ còn mấy buổi?', toolsUsed: [], createdAt: '' },
@@ -32,6 +34,7 @@ describe('AssistantWidgetComponent', () => {
     TestBed.configureTestingModule({
       imports: [AssistantWidgetComponent],
       providers: [provideExperimentalZonelessChangeDetection(), provideRouter([]), { provide: ReportAssistantApi, useValue: api },
+        { provide: AuthService, useValue: { isStudent: () => role === 'student', isReceptionist: () => role === 'receptionist', isInstructor: () => role === 'instructor' } },
         { provide: ZenConfirmService, useValue: { confirm: vi.fn().mockResolvedValue(true) } }]
     });
     const fixture = TestBed.createComponent(AssistantWidgetComponent);
@@ -91,5 +94,22 @@ describe('AssistantWidgetComponent', () => {
     await page.toggleHealthConsent();
     expect(api['setHealthConsent']).toHaveBeenCalledWith(false);
     expect(page.healthConsent()).toBe(false);
+  });
+
+  it('shows the staff assistant for receptionists without the health switch', () => {
+    const { fixture, page, el } = setup(false, [], 'receptionist', true);
+    expect(el.querySelector('[data-testid="assistant-fab"]')).not.toBeNull();
+    page.toggle();
+    fixture.detectChanges();
+    expect(el.querySelector('.panel__name')?.textContent).toContain('Trợ lý lễ tân');
+    expect(el.querySelector('.health')).toBeNull();
+    expect(api['healthConsent']).not.toHaveBeenCalled();
+  });
+
+  it('shows the data assistant for managers only when manager chat is on', () => {
+    expect(setup(true, [], 'manager', true, false).el.querySelector('[data-testid="assistant-fab"]')).toBeNull();
+    TestBed.resetTestingModule();
+    const { el } = setup(false, [], 'manager', false, true);
+    expect(el.querySelector('[data-testid="assistant-fab"]')).not.toBeNull();
   });
 });

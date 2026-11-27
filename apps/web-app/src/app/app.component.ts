@@ -457,7 +457,7 @@ export function buildNavGroups(a: NavAuth): NavGroup[] {
       <router-outlet />
     </div>
 
-    <!-- Nút chat AI nổi cho học viên; nạp trễ nên không làm nặng trang đầu. Ẩn ở trang Trợ Lý AI toàn trang. -->
+    <!-- Nút chat AI nổi cho mọi vai trò có trợ lý; nạp trễ nên không làm nặng trang đầu. Ẩn ở trang Trợ Lý AI toàn trang. -->
     @if (showAssistantWidget()) {
       @defer (on idle) {
         <yoga-assistant-widget />
@@ -1160,7 +1160,9 @@ export class AppComponent {
 
   protected readonly showAssistantWidget = computed(() => {
     const url = this.currentUrl().split('?')[0].split('#')[0];
-    return this.auth.isStudent() && !this.isStandalonePage() && !url.startsWith('/membership/assistant');
+    const a = this.auth;
+    const hasAssistant = a.isStudent() || a.isReceptionist() || a.isInstructor() || a.isSuperAdmin() || a.isBranchManager();
+    return hasAssistant && !this.isStandalonePage() && !url.startsWith('/membership/assistant');
   });
 
   protected readonly isStandalonePage = computed(() => {

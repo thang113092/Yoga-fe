@@ -1,12 +1,12 @@
 @if (enabled()) {
   @if (open()) {
-    <section class="panel" role="dialog" aria-label="Trợ lý An Yên" data-testid="assistant-panel">
+    <section class="panel" role="dialog" [attr.aria-label]="heading()" data-testid="assistant-panel">
       <header class="panel__head">
         <div class="panel__title">
           <span class="panel__avatar"><zen-icon name="sparkles" [size]="16" /></span>
           <div>
-            <p class="panel__name">Trợ lý An Yên</p>
-            <p class="panel__sub">Tìm lớp, xem thẻ, khóa học, video</p>
+            <p class="panel__name">{{ heading() }}</p>
+            <p class="panel__sub">{{ subtitle() }}</p>
           </div>
         </div>
         <div class="panel__tools">
@@ -22,6 +22,7 @@
         </div>
       </header>
 
+      @if (student()) {
       <div class="health" [class.is-on]="healthConsent()">
         <zen-icon name="heart" [size]="13" />
         <span>Gợi ý theo sức khỏe: <strong>{{ healthConsent() ? 'Bật' : 'Tắt' }}</strong></span>
@@ -29,6 +30,7 @@
         <button type="button" class="health__toggle" data-action="health" (click)="toggleHealthConsent()" [disabled]="savingConsent()"
                 [title]="consentText">{{ healthConsent() ? 'Tắt' : 'Bật' }}</button>
       </div>
+      }
 
       <div class="thread" #thread aria-live="polite">
         @if (loading()) {
@@ -36,7 +38,7 @@
         } @else if (!messages().length) {
           <div class="welcome">
             <p class="welcome__title">Chào bạn! Mình có thể giúp gì?</p>
-            @for (q of samples; track q) {
+            @for (q of samples(); track q) {
               <button type="button" class="sample" data-action="sample" (click)="useSample(q)" [disabled]="asking()">{{ q }}</button>
             }
           </div>
@@ -77,7 +79,7 @@
           <zen-icon name="send" [size]="16" />
         </button>
       </form>
-      <p class="note">AI có thể sai; gợi ý không thay cho tư vấn của HLV hoặc bác sĩ.</p>
+      <p class="note">{{ student() ? 'AI có thể sai; gợi ý không thay cho tư vấn của HLV hoặc bác sĩ.' : 'AI có thể sai; hãy đối chiếu với dữ liệu gốc trước khi dùng.' }}</p>
     </section>
   }
 

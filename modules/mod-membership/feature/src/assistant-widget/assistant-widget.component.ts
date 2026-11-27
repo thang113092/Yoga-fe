@@ -1,17 +1,28 @@
-import { ChangeDetectionStrategy, Component, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AssistantAction, ReportAssistantApi } from '@yoga/mod-membership/data-access';
+import { AuthService } from '@yoga/platform/auth';
 import { ZEN_UI, ZenConfirmService } from '@yoga/platform/ui';
 import { toolLabel } from '../report-assistant/assistant-format';
 import { errorMessage, streamAnswer, streamingView, toView, ViewMessage } from '../report-assistant/assistant-chat';
-import { HEALTH_CONSENT_TEXT, STUDENT_SAMPLE_QUESTIONS } from '../report-assistant/report-assistant.component';
+import {
+  ASSISTANT_HEADINGS, ASSISTANT_SAMPLES, AssistantMode, assistantEnabledFor, assistantModeOf, HEALTH_CONSENT_TEXT
+} from '../report-assistant/report-assistant.component';
+
+const SUBTITLES: Record<AssistantMode, string> = {
+  manager: 'Hỏi doanh thu, sĩ số, lớp online',
+  student: 'Tìm lớp, xem thẻ, khóa học, video',
+  receptionist: 'Tra lịch lớp, học viên, thẻ tập',
+  instructor: 'Lịch dạy, danh sách học viên'
+};
 
 /**
- * Nút chat AI nổi ở góc phải dưới cho học viên. Bấm vào mở khung chat nhỏ ngay tại chỗ; hội thoại dùng chung với
- * trang Trợ Lý AI (mở lại hội thoại gần nhất); câu trả lời hiện dần. Ẩn hẳn khi backend chưa bật trợ lý học viên.
+ * Nút chat AI nổi ở góc phải dưới cho mọi vai trò có trợ lý (học viên, lễ tân, HLV, quản lý). Bấm vào mở khung chat
+ * nhỏ ngay tại chỗ; hội thoại dùng chung với trang Trợ Lý AI (mở lại hội thoại gần nhất); câu trả lời hiện dần.
+ * Ẩn hẳn khi backend chưa bật trợ lý của vai trò đó.
  */
 @Component({
   selector: 'yoga-assistant-widget',
@@ -26,6 +37,7 @@ export class AssistantWidgetComponent implements OnInit {
   private readonly api = inject(ReportAssistantApi);
   private readonly router = inject(Router);
   private readonly confirm = inject(ZenConfirmService);
+  private readonly auth = inject(AuthService);
   private readonly thread = viewChild<ElementRef<HTMLElement>>('thread');
   private readonly input = viewChild<ElementRef<HTMLTextAreaElement>>('input');
 
@@ -40,13 +52,17 @@ export class AssistantWidgetComponent implements OnInit {
   readonly healthConsent = signal(false);
   readonly savingConsent = signal(false);
 
-  readonly samples = STUDENT_SAMPLE_QUESTIONS;
+  readonly mode = computed<AssistantMode>(() => assistantModeOf(this.auth));
+  readonly student = computed(() => this.mode() === 'student');
+  readonly samples = computed(() => ASSISTANT_SAMPLES[this.mode()]);
+  readonly heading = computed(() => ASSISTANT_HEADINGS[this.mode()]);
+  readonly subtitle = computed(() => SUBTITLES[this.mode()]);
   readonly toolLabel = toolLabel;
   readonly consentText = HEALTH_CONSENT_TEXT;
   private loaded = false;
 
   ngOnInit(): void {
-    this.api.status().subscribe({ next: s => this.enabled.set(!!s?.studentChat), error: () => this.enabled.set(false) });
+    this.api.status().subscribe({ next: s => this.enabled.set(assistantEnabledFor(this.mode(), s)), error: () => this.enabled.set(false) });
   }
 
   toggle(): void {
@@ -68,11 +84,11 @@ export class AssistantWidgetComponent implements OnInit {
     this.open.set(false);
   }
 
-  /** Reopens the student's latest conversation so the floating chat and the full page stay in step. */
+  /** Reopens the user's latest conversation so the floating chat and the full page stay in step. */
   private loadLatest(): void {
     this.loaded = true;
     this.loading.set(true);
-    this.api.healthConsent().subscribe({ next: c => this.healthConsent.set(!!c?.consented), error: () => undefined });
+    if (this.student()) this.api.healthConsent().subscribe({ next: c => this.healthConsent.set(!!c?.consented), error: () => undefined });
     this.api.conversations().subscribe({
       next: list => {
         const latest = list?.[0];
