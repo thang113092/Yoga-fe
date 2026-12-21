@@ -27,7 +27,7 @@ export const SCHEDULE_ROUTES: Routes = [
     path: 'payroll',
     canActivate: [roleGuard(['SUPER_ADMIN', 'BRANCH_MANAGER', 'INSTRUCTOR'])],
     loadComponent: () => import('./payroll/payroll.component').then(m => m.PayrollComponent),
-    title: 'Thù lao HLV - An Yên'
+    title: 'Lương huấn luyện viên - An Yên'
   },
   {
     path: '',

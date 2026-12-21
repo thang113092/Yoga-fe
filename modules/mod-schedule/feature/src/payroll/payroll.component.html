@@ -1,13 +1,13 @@
 <div class="zen-page payroll-page">
   <zen-page-header
     eyebrow="Quản trị nhân sự"
-    heading="Thù lao HLV"
-    [subtitle]="isInstructorOnly() ? 'Các buổi bạn đã dạy trong tháng và thù lao tạm tính theo đơn giá.' : 'Bảng lương tạm tính theo buổi dạy, hình thức lớp và số học viên tham gia.'"
+    heading="Lương huấn luyện viên"
+    [subtitle]="isInstructorOnly() ? 'Các buổi bạn đã dạy trong tháng và lương tạm tính theo đơn giá.' : 'Bảng lương tạm tính tính theo số buổi dạy và đơn giá cố định của từng huấn luyện viên.'"
   >
     @if (activeTab() === 'preview') {
       <button actions type="button" class="zen-btn zen-btn--outline btn-export" (click)="exportCsv()" [disabled]="!preview()?.instructors?.length">
         <zen-icon name="download" />
-        <span>Xuất CSV</span>
+        <span>Xuất tạm tính CSV</span>
       </button>
     } @else if (canAdmin()) {
       <button actions type="button" class="zen-btn zen-btn--primary btn-create-policy" (click)="openCreate()">
@@ -57,7 +57,7 @@
     }
 
     <div class="zen-grid zen-grid--stats">
-      <zen-stat-card class="kpi-total" label="Tổng thù lao tạm tính" [value]="formatCurrency(summary().total)" icon="wallet" tone="success" />
+      <zen-stat-card class="kpi-total" label="Tổng lương tạm tính" [value]="formatCurrency(summary().total)" icon="wallet" tone="success" />
       <zen-stat-card label="Buổi đã dạy" [value]="summary().sessions" icon="calendar" [hint]="summary().instructors + ' huấn luyện viên'" />
       <zen-stat-card label="Lượt học viên" [value]="summary().attended" icon="users" tone="info" />
       <zen-stat-card label="Buổi chưa có đơn giá" [value]="summary().unpriced" icon="alert-triangle" [tone]="summary().unpriced > 0 ? 'warning' : 'neutral'" />
@@ -86,7 +86,7 @@
                 <th class="is-numeric">Online</th>
                 <th class="is-numeric">Hybrid</th>
                 <th class="is-numeric">Học viên</th>
-                <th class="is-numeric">Thù lao</th>
+                <th class="is-numeric">Lương</th>
               </tr>
             </thead>
             <tbody>
@@ -113,7 +113,15 @@
                     {{ p.attended }}
                     @if (p.onlineAttended > 0) { <span class="cell-sub">{{ p.onlineAttended }} online</span> }
                   </td>
-                  <td class="is-numeric"><span class="zen-price">{{ formatCurrency(p.total) }}</span></td>
+                  <td class="is-numeric">
+                    <span class="zen-price">{{ formatCurrency(p.total) }}</span>
+                    @if (canSaveDraft(p)) {
+                      <button type="button" class="zen-btn zen-btn--outline zen-btn--sm btn-save-draft"
+                              (click)="$event.stopPropagation(); saveDraft(p)">
+                        {{ runFor(p.instructorId) ? 'Tính lại nháp' : 'Lưu nháp' }}
+                      </button>
+                    }
+                  </td>
                 </tr>
                 @if (isExpanded(p.instructorId)) {
                   <tr class="lines-row">
@@ -126,7 +134,6 @@
                             <th>Hình thức</th>
                             <th class="is-numeric">Học viên</th>
                             <th class="is-numeric">Đơn giá buổi</th>
-                            <th class="is-numeric">Thưởng/HV</th>
                             <th class="is-numeric">Thành tiền</th>
                           </tr>
                         </thead>
@@ -138,7 +145,6 @@
                               <td><zen-badge size="sm" [tone]="l.deliveryMode === 'ONLINE' ? 'info' : (l.deliveryMode === 'HYBRID' ? 'primary' : 'neutral')">{{ modeLabel(l.deliveryMode) }}</zen-badge></td>
                               <td class="is-numeric zen-num">{{ l.attended }}@if (l.onlineAttended > 0) { <span class="zen-text-muted"> ({{ l.onlineAttended }} online)</span> }</td>
                               <td class="is-numeric zen-num">{{ l.sessionRate === null ? '—' : formatCurrency(l.sessionRate) }}</td>
-                              <td class="is-numeric zen-num">{{ l.bonusPerStudent === null ? '—' : formatCurrency(l.bonusPerStudent) }}</td>
                               <td class="is-numeric">
                                 @if (l.lineTotal === null) {
                                   <zen-badge size="sm" tone="warning">Chưa có đơn giá</zen-badge>
@@ -167,17 +173,71 @@
         </div>
       }
     </zen-card>
+    @if (showRuns()) {
+      <zen-card padding="sm" heading="Bảng lương đã lưu" subtitle="Mỗi bảng lương theo một huấn luyện viên, một tháng và tất cả cơ sở.">
+        @if (runsLoading()) {
+          <zen-loading message="Đang tải bảng lương đã lưu..." />
+        } @else if (runsError()) {
+          <zen-alert tone="warning">{{ runsError() }}</zen-alert>
+        } @else if (!runs().length) {
+          <p>Chưa có bảng lương đã lưu cho kỳ này.</p>
+        }
+        @for (run of runs(); track run.id) {
+          <div class="zen-stack saved-payroll-row">
+            <strong>{{ run.instructorName }} · {{ statusLabel(run.status) }}</strong>
+            <span>{{ run.totalClasses }} buổi · {{ formatCurrency(run.total) }}</span>
+            <div class="zen-row">
+              <button type="button" class="zen-btn zen-btn--outline zen-btn--sm" (click)="toggleSavedRun(run)">
+                {{ openRunId() === run.id ? 'Ẩn chi tiết' : 'Xem lương từng buổi' }}
+              </button>
+              @if (canAdmin() && run.status === 'DRAFT') {
+                <button type="button" class="zen-btn zen-btn--primary zen-btn--sm" [disabled]="busy() || !canApprove(run)"
+                        (click)="changeRun(run.instructorId, run.instructorName, run.year, run.month, 'APPROVE')">Duyệt và chốt</button>
+                @if (!canApprove(run)) { <span>Chỉ duyệt khi tháng đã kết thúc.</span> }
+              }
+              @if (canAdmin() && run.status === 'APPROVED') {
+                <button type="button" class="zen-btn zen-btn--primary zen-btn--sm" [disabled]="busy()"
+                        (click)="changeRun(run.instructorId, run.instructorName, run.year, run.month, 'PAID')">Ghi nhận đã chi</button>
+              }
+              @if (run.paidAt) { <span>Đã chi {{ run.paidAt | date:'dd/MM/yyyy HH:mm':'+0700' }}</span> }
+            </div>
+            @if (openRunId() === run.id) {
+              @if (runSessionsLoading()) {
+                <zen-loading message="Đang tải chi tiết..." />
+              } @else if (runSessionsError()) {
+                <zen-alert tone="warning">{{ runSessionsError() }}</zen-alert>
+              } @else {
+                <div class="zen-table-wrap">
+                  <table class="zen-table saved-payroll-lines">
+                    <thead><tr><th>Thời gian</th><th>Buổi dạy</th><th>Hình thức</th><th>Học viên</th><th>Tiền lương</th></tr></thead>
+                    <tbody>
+                      @for (line of runSessions(); track line.id) {
+                        <tr>
+                          <td>{{ line.startTime ? (line.startTime | date:'dd/MM/yyyy HH:mm':'+0700') : '—' }}</td>
+                          <td>{{ line.className || '—' }}</td>
+                          <td>{{ line.deliveryMode ? modeLabel(line.deliveryMode) : '—' }}</td>
+                          <td>{{ line.attended }}</td><td>{{ formatCurrency(line.amount) }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            }
+          </div>
+        }
+      </zen-card>
+    }
   } @else {
     <zen-alert tone="info">
-      Mỗi buổi dạy được tính: đơn giá buổi + thưởng × số học viên tham gia. Đơn giá online trống thì buổi online tính theo đơn giá tại phòng.
-      Đơn giá riêng của cơ sở được ưu tiên hơn đơn giá áp dụng chung.
+      Mỗi huấn luyện viên nhận một mức cố định cho mỗi buổi dạy đã kết thúc trong kỳ, không phụ thuộc cơ sở, hình thức lớp hay số học viên. Kỳ đang mở dùng đơn giá đang hiệu lực; kỳ đã kết thúc dùng đơn giá có hiệu lực vào cuối kỳ.
     </zen-alert>
 
     @if (policiesError()) {
       <zen-alert tone="danger" dismissible (dismissed)="policiesError.set(null)">{{ policiesError() }}</zen-alert>
     }
 
-    <zen-card padding="none" heading="Đơn giá thù lao" [subtitle]="canAdmin() ? 'Tạo đơn giá mới sẽ đóng đơn giá đang áp dụng cùng HLV và phạm vi.' : 'Chỉ quản trị hệ thống được thay đổi đơn giá.'">
+    <zen-card padding="none" heading="Đơn giá lương" [subtitle]="canAdmin() ? 'Tạo đơn giá mới sẽ đóng đơn giá đang áp dụng cùng HLV và phạm vi.' : 'Chỉ quản trị hệ thống được thay đổi đơn giá.'">
       <label card-actions class="zen-row zen-text-sm inactive-toggle">
         <input type="checkbox" [ngModel]="showInactive()" (ngModelChange)="showInactive.set($event)" />
         Hiện đơn giá đã ngừng
@@ -185,17 +245,14 @@
       @if (loadingPolicies()) {
         <zen-loading message="Đang tải đơn giá..." />
       } @else if (!visiblePolicies().length) {
-        <zen-empty-state icon="tag" heading="Chưa có đơn giá nào" [description]="canAdmin() ? 'Bấm &quot;Thêm đơn giá&quot; để thiết lập thù lao cho huấn luyện viên.' : 'Đơn giá do quản trị hệ thống thiết lập sẽ hiện ở đây.'" />
+        <zen-empty-state icon="tag" heading="Chưa có đơn giá nào" [description]="canAdmin() ? 'Bấm &quot;Thêm đơn giá&quot; để thiết lập lương cho huấn luyện viên.' : 'Đơn giá do quản trị hệ thống thiết lập sẽ hiện ở đây.'" />
       } @else {
         <div class="zen-table-wrap">
           <table class="zen-table policy-table">
             <thead>
               <tr>
                 <th>Huấn luyện viên</th>
-                <th>Phạm vi</th>
-                <th class="is-numeric">Tại phòng / buổi</th>
-                <th class="is-numeric">Online / buổi</th>
-                <th class="is-numeric">Thưởng / học viên</th>
+                <th class="is-numeric">Đơn giá mỗi buổi</th>
                 <th>Hiệu lực</th>
                 <th>Trạng thái</th>
                 @if (canAdmin()) { <th class="is-actions"></th> }
@@ -205,16 +262,7 @@
               @for (p of visiblePolicies(); track p.id) {
                 <tr [class.is-muted]="!p.active">
                   <td><span class="cell-primary">{{ p.instructorName }}</span></td>
-                  <td>{{ p.branchName || 'Mọi cơ sở' }}</td>
                   <td class="is-numeric"><span class="zen-price">{{ formatCurrency(p.basePayPerClass) }}</span></td>
-                  <td class="is-numeric">
-                    @if (p.onlinePayPerClass === null) {
-                      <span class="zen-text-muted" title="Buổi online tính theo đơn giá tại phòng">Theo tại phòng</span>
-                    } @else {
-                      <span class="zen-price">{{ formatCurrency(p.onlinePayPerClass) }}</span>
-                    }
-                  </td>
-                  <td class="is-numeric zen-num">{{ formatCurrency(p.headcountBonusPerStudent) }}</td>
                   <td class="is-nowrap">
                     {{ p.effectiveFrom | date:'dd/MM/yyyy':'+0700' }} – {{ p.effectiveTo ? (p.effectiveTo | date:'dd/MM/yyyy':'+0700') : 'nay' }}
                   </td>
@@ -245,7 +293,7 @@
 </div>
 
 @if (formOpen() && form(); as f) {
-  <zen-modal heading="Thêm đơn giá thù lao" subtitle="Áp dụng cho các buổi dạy từ ngày hiệu lực." icon="banknote" size="lg" (closed)="closeCreate()">
+  <zen-modal heading="Thêm đơn giá lương" subtitle="Dùng một đơn giá cho mỗi buổi của huấn luyện viên." icon="banknote" size="lg" (closed)="closeCreate()">
     <div class="zen-stack">
       @if (formError()) {
         <zen-alert tone="danger">{{ formError() }}</zen-alert>
@@ -255,22 +303,9 @@
           <span class="zen-label">Huấn luyện viên <span class="zen-required">*</span></span>
           <zen-select name="policyInstructor" [options]="instructorOptions()" [ngModel]="f.instructorId" (ngModelChange)="patchForm({ instructorId: $event })" placeholder="Chọn huấn luyện viên..." />
         </div>
-        <div class="zen-field">
-          <span class="zen-label">Cơ sở</span>
-          <zen-select name="policyBranch" [options]="formBranchOptions()" [ngModel]="f.branchId" (ngModelChange)="patchForm({ branchId: $event })" placeholder="Mọi cơ sở (áp dụng chung)" />
-        </div>
         <label class="zen-field">
-          <span class="zen-label">Đơn giá tại phòng / buổi (₫) <span class="zen-required">*</span></span>
+          <span class="zen-label">Đơn giá mỗi buổi (₫) <span class="zen-required">*</span></span>
           <input type="number" class="zen-control" name="basePay" min="0" step="10000" [ngModel]="f.basePayPerClass" (ngModelChange)="patchForm({ basePayPerClass: $event })" />
-        </label>
-        <label class="zen-field">
-          <span class="zen-label">Đơn giá online / buổi (₫)</span>
-          <input type="number" class="zen-control" name="onlinePay" min="0" step="10000" [ngModel]="f.onlinePayPerClass" (ngModelChange)="patchForm({ onlinePayPerClass: $event })" placeholder="Để trống = theo đơn giá tại phòng" />
-          <span class="zen-hint">Đơn giá online trống thì buổi online tính theo đơn giá tại phòng.</span>
-        </label>
-        <label class="zen-field">
-          <span class="zen-label">Thưởng / học viên tham gia (₫)</span>
-          <input type="number" class="zen-control" name="bonus" min="0" step="1000" [ngModel]="f.headcountBonusPerStudent" (ngModelChange)="patchForm({ headcountBonusPerStudent: $event })" placeholder="0" />
         </label>
         <label class="zen-field">
           <span class="zen-label">Ngày hiệu lực</span>

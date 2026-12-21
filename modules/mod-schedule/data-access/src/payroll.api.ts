@@ -72,7 +72,33 @@ export interface PayrollPreviewQuery {
   instructorId?: string;
 }
 
-/** Instructor pay: rate policies (studio / online) and the monthly payroll preview. */
+export type PayrollAction = 'DRAFT' | 'APPROVE' | 'PAID';
+
+export interface PayrollRun {
+  id: string;
+  instructorId: string;
+  instructorName: string;
+  code: string;
+  year: number;
+  month: number;
+  status: 'DRAFT' | 'APPROVED' | 'PAID' | 'CANCELLED';
+  totalClasses: number;
+  total: number;
+  paidAt: string | null;
+}
+
+export interface PayrollRunSession {
+  id: string;
+  scheduleId: string;
+  branchId: string;
+  startTime: string | null;
+  className: string | null;
+  deliveryMode: string | null;
+  attended: number;
+  amount: number;
+}
+
+/** Fixed-rate monthly instructor payroll. */
 @Injectable({ providedIn: 'root' })
 export class PayrollApi {
   private readonly api = inject(ApiClient);
@@ -94,5 +120,17 @@ export class PayrollApi {
     if (query.branchId) params['branchId'] = query.branchId;
     if (query.instructorId) params['instructorId'] = query.instructorId;
     return this.api.get<PayrollPreview>('/payroll/preview', params);
+  }
+
+  getRuns(year: number, month: number): Observable<PayrollRun[]> {
+    return this.api.get<PayrollRun[]>('/payroll/runs', { year, month });
+  }
+
+  getRunSessions(id: string): Observable<PayrollRunSession[]> {
+    return this.api.get<PayrollRunSession[]>(`/payroll/runs/${id}/sessions`);
+  }
+
+  changeRun(instructorId: string, year: number, month: number, action: PayrollAction): Observable<string> {
+    return this.api.post<string>('/payroll/runs', { instructorId, year, month, action });
   }
 }

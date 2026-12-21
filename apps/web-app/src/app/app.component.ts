@@ -99,7 +99,7 @@ export function buildNavGroups(a: NavAuth): NavGroup[] {
         icon: 'users',
         hint: a.isReceptionist() ? 'Danh sách và hồ sơ học viên' : 'Tài khoản và phân quyền'
       } as NavLink] : []),
-      ...(managers || a.isInstructor() ? [{ link: '/schedule/payroll', label: 'Thù Lao HLV', icon: 'banknote', hint: 'Bảng lương theo buổi dạy' } as NavLink] : []),
+      ...(managers || a.isInstructor() ? [{ link: '/schedule/payroll', label: 'Lương huấn luyện viên', icon: 'banknote', hint: 'Bảng lương theo buổi dạy' } as NavLink] : []),
       branches
     ] }
   ];

@@ -76,6 +76,9 @@ describe('PayrollApi', () => {
 describe('PayrollComponent', () => {
   let payrollMock: {
     getPreview: ReturnType<typeof vi.fn>;
+    getRuns: ReturnType<typeof vi.fn>;
+    getRunSessions: ReturnType<typeof vi.fn>;
+    changeRun: ReturnType<typeof vi.fn>;
     getPolicies: ReturnType<typeof vi.fn>;
     createPolicy: ReturnType<typeof vi.fn>;
     deactivatePolicy: ReturnType<typeof vi.fn>;
@@ -85,6 +88,9 @@ describe('PayrollComponent', () => {
   function setup(role: 'SUPER_ADMIN' | 'BRANCH_MANAGER' | 'INSTRUCTOR') {
     payrollMock = {
       getPreview: vi.fn().mockReturnValue(of(preview)),
+      getRuns: vi.fn().mockReturnValue(of([])),
+      getRunSessions: vi.fn().mockReturnValue(of([])),
+      changeRun: vi.fn().mockReturnValue(of('run-1')),
       getPolicies: vi.fn().mockReturnValue(of([policy])),
       createPolicy: vi.fn().mockReturnValue(of(policy)),
       deactivatePolicy: vi.fn().mockReturnValue(of(undefined))
@@ -143,6 +149,19 @@ describe('PayrollComponent', () => {
     expect(el.querySelectorAll('.lines-table tbody tr').length).toBe(3);
   });
 
+  it('saves a full monthly draft only for a priced instructor as administrator', async () => {
+    const fixture = setup('SUPER_ADMIN');
+    const comp = fixture.componentInstance;
+    comp.year.set(preview.year);
+    comp.month.set(preview.month);
+    comp.loadPreview();
+    comp.saveDraft(preview.instructors[1]);
+    expect(payrollMock.changeRun).not.toHaveBeenCalled();
+    comp.saveDraft(preview.instructors[0]);
+    await Promise.resolve();
+    expect(payrollMock.changeRun).toHaveBeenCalledWith('i1', 2026, 11, 'DRAFT');
+  });
+
   it('limits branch managers to their branch', () => {
     setup('BRANCH_MANAGER');
     expect(payrollMock.getPreview.mock.calls.at(-1)![0].branchId).toBe('b2');
@@ -157,32 +176,31 @@ describe('PayrollComponent', () => {
     expect(el.querySelectorAll('.policy-table tbody tr').length).toBe(1);
     expect(el.querySelector('.btn-deactivate')).toBeNull();
     expect(el.querySelector('.btn-create-policy')).toBeNull();
-    expect(el.textContent).toContain('Đơn giá online trống thì buổi online tính theo đơn giá tại phòng');
+    expect(el.textContent).toContain('một mức cố định cho mỗi buổi dạy');
   });
 
   it('builds an Excel-friendly CSV with BOM, escaping and unpriced lines', () => {
     const csv = buildPayrollCsv(preview, 'Quận 1');
     expect(csv.startsWith('﻿')).toBe(true);
     const lines = csv.slice(1).split('\r\n');
-    expect(lines[0]).toBe('Bảng lương HLV,Tháng 11/2026,Quận 1');
-    expect(lines[2]).toBe('Huấn luyện viên,Buổi tại phòng,Buổi online,Buổi hybrid,Học viên,Học viên online,Buổi chưa có đơn giá,Tổng thù lao (VND)');
+    expect(lines[0]).toBe('Lương huấn luyện viên,Tháng 11/2026,Quận 1');
+    expect(lines[2]).toBe('Huấn luyện viên,Buổi tại phòng,Buổi online,Buổi hybrid,Học viên,Học viên online,Buổi chưa có đơn giá,Tổng lương (VND)');
     expect(lines[3]).toBe('Lan Anh,2,1,0,12,3,0,960000');
     expect(lines[4]).toBe('Minh,0,0,1,6,2,1,0');
     expect(lines[5]).toBe('Tổng cộng,,,,,,1,960000');
     expect(csv).toContain('"Hatha, cơ bản"');
     expect(csv).toContain('"Yin ""online"""');
-    expect(csv).toMatch(/Minh,[^\r\n]*,Power,Hybrid,6,2,Chưa có đơn giá,,/);
+    expect(csv).toMatch(/Minh,[^\r\n]*,Power,Hybrid,6,2,Chưa có đơn giá,/);
   });
 
-  it('creates a policy with the expected payload (online rate optional)', () => {
+  it('creates a policy with a single global rate', () => {
     const fixture = setup('SUPER_ADMIN');
     const comp = fixture.componentInstance;
     comp.openCreate();
-    comp.patchForm({ instructorId: 'i1', branchId: 'b1', basePayPerClass: 300000, onlinePayPerClass: null, headcountBonusPerStudent: 15000, effectiveFrom: '2026-12-01' });
+    comp.patchForm({ instructorId: 'i1', basePayPerClass: 300000, effectiveFrom: '2026-12-01' });
     comp.submit();
     expect(payrollMock.createPolicy).toHaveBeenCalledWith({
-      instructorId: 'i1', branchId: 'b1', basePayPerClass: 300000, onlinePayPerClass: null,
-      headcountBonusPerStudent: 15000, effectiveFrom: '2026-12-01'
+      instructorId: 'i1', basePayPerClass: 300000, effectiveFrom: '2026-12-01'
     });
     expect(comp.formOpen()).toBe(false);
     expect(payrollMock.getPolicies).toHaveBeenCalled();

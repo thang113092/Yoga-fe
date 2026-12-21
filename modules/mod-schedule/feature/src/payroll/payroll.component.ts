@@ -8,7 +8,10 @@ import {
   InstructorItem,
   InstructorPay,
   PayRatePolicy,
+  PayrollAction,
   PayrollApi,
+  PayrollRun,
+  PayrollRunSession,
   PayrollPreview,
   SavePayRatePolicyReq,
   ScheduleApi
@@ -18,10 +21,7 @@ type PayrollTab = 'preview' | 'policies';
 
 interface PolicyForm {
   instructorId: string;
-  branchId: string;
   basePayPerClass: number | null;
-  onlinePayPerClass: number | null;
-  headcountBonusPerStudent: number | null;
   effectiveFrom: string;
 }
 
@@ -36,15 +36,15 @@ function csvCell(value: unknown): string {
   return /[",\r\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-/** Bảng lương HLV theo tháng (CSV cho Excel) và đơn giá thù lao. */
+/** Lương huấn luyện viên theo tháng (CSV cho Excel) và đơn giá theo buổi. */
 export function buildPayrollCsv(preview: PayrollPreview, branchName = ''): string {
   const fmtTime = (iso: string) => new Intl.DateTimeFormat('vi-VN', {
     timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
   }).format(new Date(iso));
   const rows: unknown[][] = [
-    ['Bảng lương HLV', `Tháng ${String(preview.month).padStart(2, '0')}/${preview.year}`, branchName || 'Tất cả cơ sở'],
+    ['Lương huấn luyện viên', `Tháng ${String(preview.month).padStart(2, '0')}/${preview.year}`, branchName || 'Tất cả cơ sở'],
     [],
-    ['Huấn luyện viên', 'Buổi tại phòng', 'Buổi online', 'Buổi hybrid', 'Học viên', 'Học viên online', 'Buổi chưa có đơn giá', 'Tổng thù lao (VND)']
+    ['Huấn luyện viên', 'Buổi tại phòng', 'Buổi online', 'Buổi hybrid', 'Học viên', 'Học viên online', 'Buổi chưa có đơn giá', 'Tổng lương (VND)']
   ];
   for (const p of preview.instructors) {
     rows.push([p.instructorName, p.studioSessions, p.onlineSessions, p.hybridSessions, p.attended, p.onlineAttended, p.unpricedSessions, Number(p.total ?? 0)]);
@@ -52,13 +52,13 @@ export function buildPayrollCsv(preview: PayrollPreview, branchName = ''): strin
   rows.push(['Tổng cộng', '', '', '', '', '', preview.unpricedSessions, Number(preview.total ?? 0)]);
   rows.push([]);
   rows.push(['Chi tiết buổi dạy']);
-  rows.push(['Huấn luyện viên', 'Thời gian', 'Lớp', 'Hình thức', 'Học viên', 'Học viên online', 'Đơn giá buổi', 'Thưởng/học viên', 'Thành tiền']);
+  rows.push(['Huấn luyện viên', 'Thời gian', 'Lớp', 'Hình thức', 'Học viên', 'Học viên online', 'Đơn giá buổi', 'Thành tiền']);
   for (const p of preview.instructors) {
     for (const l of p.lines) {
       rows.push([
         p.instructorName, fmtTime(l.startTime), l.className, MODE_LABELS[l.deliveryMode] ?? l.deliveryMode,
         l.attended, l.onlineAttended,
-        l.sessionRate ?? 'Chưa có đơn giá', l.bonusPerStudent ?? '', l.lineTotal ?? ''
+        l.sessionRate ?? 'Chưa có đơn giá', l.lineTotal ?? ''
       ]);
     }
   }
@@ -100,6 +100,18 @@ export class PayrollComponent implements OnInit {
   readonly preview = signal<PayrollPreview | null>(null);
   readonly loadingPreview = signal(false);
   readonly previewError = signal<string | null>(null);
+  readonly runs = signal<PayrollRun[]>([]);
+  readonly runsError = signal<string | null>(null);
+  readonly runsLoading = signal(false);
+  readonly busy = signal(false);
+  readonly openRunId = signal<string | null>(null);
+  readonly runSessions = signal<PayrollRunSession[]>([]);
+  readonly runSessionsLoading = signal(false);
+  readonly runSessionsError = signal<string | null>(null);
+  readonly showRuns = computed(() => this.isInstructorOnly() || (this.canAdmin() && !this.branchId()));
+  private previewRequest = 0;
+  private runsRequest = 0;
+  private detailsRequest = 0;
   readonly expanded = signal<ReadonlySet<string>>(new Set());
 
   // ---- Đơn giá
@@ -123,14 +135,10 @@ export class PayrollComponent implements OnInit {
     const opts: ZenSelectOption[] = this.auth.isSuperAdmin() ? [{ value: 'ALL', label: 'Tất cả cơ sở' }] : [];
     return [...opts, ...this.branches().map(b => ({ value: b.id, label: b.name, sublabel: b.code }))];
   });
-  readonly formBranchOptions = computed<ZenSelectOption[]>(() => [
-    { value: '', label: 'Mọi cơ sở (áp dụng chung)' },
-    ...this.branches().map(b => ({ value: b.id, label: b.name, sublabel: b.code }))
-  ]);
   readonly instructorOptions = computed<ZenSelectOption[]>(() =>
     this.instructors().map(i => ({ value: i.id, label: i.fullName, sublabel: i.phone || i.email || undefined })));
 
-  readonly visiblePolicies = computed(() => this.showInactive() ? this.policies() : this.policies().filter(p => p.active));
+  readonly visiblePolicies = computed(() => this.policies().filter(p => p.branchId === null && (this.showInactive() || p.active)));
 
   readonly summary = computed(() => {
     const p = this.preview();
@@ -170,6 +178,9 @@ export class PayrollComponent implements OnInit {
   // ------------------------------------------------------------ preview
 
   loadPreview(): void {
+    const request = ++this.previewRequest;
+    this.preview.set(null);
+    this.loadRuns();
     this.loadingPreview.set(true);
     this.previewError.set(null);
     this.payrollApi.getPreview({
@@ -178,15 +189,122 @@ export class PayrollComponent implements OnInit {
       branchId: this.showBranchFilter() ? (this.branchId() || undefined) : undefined
     }).subscribe({
       next: p => {
+        if (request !== this.previewRequest) return;
         this.preview.set(p);
         this.expanded.set(new Set());
         this.loadingPreview.set(false);
       },
       error: err => {
+        if (request !== this.previewRequest) return;
         this.previewError.set(err?.error?.message || err?.message || 'Không tải được bảng lương.');
         this.loadingPreview.set(false);
       }
     });
+  }
+
+
+  loadRuns(year = this.year(), month = this.month()): void {
+    const request = ++this.runsRequest;
+    this.runs.set([]);
+    this.runsError.set(null);
+    this.openRunId.set(null);
+    this.runSessions.set([]);
+    this.runsLoading.set(this.showRuns());
+    if (!this.showRuns()) return;
+    this.payrollApi.getRuns(year, month).subscribe({
+      next: runs => {
+        if (request !== this.runsRequest) return;
+        this.runs.set(runs ?? []);
+        this.runsLoading.set(false);
+      },
+      error: err => {
+        if (request !== this.runsRequest) return;
+        this.runsError.set(err?.error?.message || 'Không tải được bảng lương đã lưu.');
+        this.runsLoading.set(false);
+      }
+    });
+  }
+
+  runFor(instructorId: string): PayrollRun | undefined {
+    return this.runs().find(run => run.instructorId === instructorId);
+  }
+
+  canSaveDraft(instructor: InstructorPay): boolean {
+    const run = this.runFor(instructor.instructorId);
+    return this.canAdmin() && this.showRuns() && !this.runsLoading() && !this.runsError()
+      && !this.loadingPreview() && !this.busy() && instructor.unpricedSessions === 0
+      && (!run || run.status === 'DRAFT');
+  }
+
+  canApprove(run: PayrollRun): boolean {
+    const period = `${run.year}-${String(run.month).padStart(2, '0')}`;
+    return period < vnToday().slice(0, 7);
+  }
+
+  statusLabel(status: PayrollRun['status']): string {
+    return { DRAFT: 'Nháp', APPROVED: 'Đã duyệt', PAID: 'Đã chi', CANCELLED: 'Đã hủy' }[status];
+  }
+
+  toggleSavedRun(run: PayrollRun): void {
+    const wasOpen = this.openRunId() === run.id;
+    this.openRunId.set(wasOpen ? null : run.id);
+    this.runSessions.set([]);
+    this.runSessionsError.set(null);
+    this.runSessionsLoading.set(!wasOpen);
+    const request = ++this.detailsRequest;
+    if (wasOpen) return;
+    this.payrollApi.getRunSessions(run.id).subscribe({
+      next: lines => {
+        if (this.openRunId() !== run.id || request !== this.detailsRequest) return;
+        this.runSessions.set(lines ?? []);
+        this.runSessionsLoading.set(false);
+      },
+      error: err => {
+        if (this.openRunId() !== run.id || request !== this.detailsRequest) return;
+        this.runSessionsError.set(err?.error?.message || 'Không tải được chi tiết lương đã lưu.');
+        this.runSessionsLoading.set(false);
+      }
+    });
+  }
+
+  saveDraft(instructor: InstructorPay): void {
+    const p = this.preview();
+    if (p && this.canSaveDraft(instructor)) void this.changeRun(instructor.instructorId, instructor.instructorName, p.year, p.month, 'DRAFT');
+  }
+
+  async changeRun(instructorId: string, name: string, year: number, month: number, action: PayrollAction): Promise<void> {
+    if (!this.canAdmin() || !this.showRuns() || this.busy()) return;
+    const labels: Record<PayrollAction, string> = { DRAFT: 'Lưu nháp', APPROVE: 'Duyệt và chốt', PAID: 'Ghi nhận đã chi' };
+    const label = labels[action];
+    this.busy.set(true);
+    try {
+      const ok = await this.confirm.confirm({
+        type: 'warning',
+        title: label,
+        itemName: `${name} · ${month}/${year}`,
+        message: action === 'PAID' ? 'Chỉ ghi nhận khoản đã chi bên ngoài. Hệ thống không thực hiện chuyển tiền.'
+          : action === 'APPROVE' ? 'Sau khi duyệt, số tiền từng buổi của kỳ này sẽ được khóa.'
+          : 'Tính và lưu bản nháp cho tất cả cơ sở của huấn luyện viên trong kỳ này.',
+        confirmText: label
+      });
+      if (!ok || this.year() !== year || this.month() !== month || !this.showRuns()) {
+        this.busy.set(false);
+        return;
+      }
+      this.payrollApi.changeRun(instructorId, year, month, action).subscribe({
+        next: () => {
+          this.busy.set(false);
+          this.toast.success(`${label} bảng lương thành công.`);
+          this.loadRuns();
+        },
+        error: err => {
+          this.busy.set(false);
+          this.toast.error(err?.error?.message || 'Không lưu được bảng lương.');
+        }
+      });
+    } catch {
+      this.busy.set(false);
+    }
   }
 
   onMonthChange(value: string): void {
@@ -265,7 +383,7 @@ export class PayrollComponent implements OnInit {
   }
 
   openCreate(): void {
-    this.form.set({ instructorId: '', branchId: '', basePayPerClass: null, onlinePayPerClass: null, headcountBonusPerStudent: null, effectiveFrom: vnToday() });
+    this.form.set({ instructorId: '', basePayPerClass: null, effectiveFrom: vnToday() });
     this.formError.set(null);
     this.formOpen.set(true);
     if (!this.instructors().length) {
@@ -295,20 +413,11 @@ export class PayrollComponent implements OnInit {
     const f = this.form();
     if (!f || this.saving()) return;
     const base = this.amount(f.basePayPerClass);
-    const online = this.amount(f.onlinePayPerClass);
-    const bonus = this.amount(f.headcountBonusPerStudent);
     if (!f.instructorId) { this.formError.set('Vui lòng chọn huấn luyện viên.'); return; }
-    if (base === null || Number.isNaN(base) || base < 0) { this.formError.set('Đơn giá tại phòng phải là số không âm.'); return; }
-    if ((online !== null && (Number.isNaN(online) || online < 0)) || (bonus !== null && (Number.isNaN(bonus) || bonus < 0))) {
-      this.formError.set('Đơn giá online và thưởng theo học viên phải là số không âm.');
-      return;
-    }
+    if (base === null || Number.isNaN(base) || base < 0) { this.formError.set('Đơn giá mỗi buổi phải là số không âm.'); return; }
     const req: SavePayRatePolicyReq = {
       instructorId: f.instructorId,
-      branchId: f.branchId || null,
       basePayPerClass: base,
-      onlinePayPerClass: online,
-      headcountBonusPerStudent: bonus ?? 0
     };
     if (f.effectiveFrom) req.effectiveFrom = f.effectiveFrom;
     this.saving.set(true);
@@ -317,7 +426,7 @@ export class PayrollComponent implements OnInit {
       next: () => {
         this.saving.set(false);
         this.closeCreate();
-        this.toast.success('Đã lưu đơn giá mới. Đơn giá cũ cùng phạm vi đã được đóng từ ngày hiệu lực.');
+        this.toast.success('Đã lưu đơn giá mới. Đơn giá cũ đã được đóng từ ngày hiệu lực.');
         this.loadPolicies();
         this.loadPreview();
       },
@@ -333,7 +442,7 @@ export class PayrollComponent implements OnInit {
       type: 'warning',
       title: 'Ngừng áp dụng đơn giá',
       message: 'Các buổi dạy trong thời gian hiệu lực của đơn giá này sẽ không còn được tính tiền theo nó.',
-      itemName: `${p.instructorName} · ${p.branchName || 'Mọi cơ sở'}`,
+      itemName: p.instructorName,
       details: 'Không thể bật lại đơn giá đã ngừng; hãy tạo đơn giá mới nếu cần.',
       confirmText: 'Ngừng áp dụng'
     });

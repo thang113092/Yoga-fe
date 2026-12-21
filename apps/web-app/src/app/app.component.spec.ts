@@ -234,7 +234,7 @@ describe('buildNavGroups', () => {
       'Lịch Học: Lịch Học, Lớp Online, Khóa Học, Bộ Môn',
       'Video: Video',
       'Kinh Doanh: Đơn Hàng, Gói Thẻ Tập, Doanh Thu, Báo Cáo Online, Trợ Lý Số Liệu',
-      'Quản Trị: Người Dùng, Thù Lao HLV, Chi Nhánh'
+      'Quản Trị: Người Dùng, Lương huấn luyện viên, Chi Nhánh'
     ]);
   });
 
@@ -244,7 +244,7 @@ describe('buildNavGroups', () => {
       'Lịch Học: Khóa Học, Điểm Danh, Trợ Lý AI',
       'Video: Video',
       'Kinh Doanh: Gói Thẻ Tập',
-      'Quản Trị: Thù Lao HLV, Chi Nhánh'
+      'Quản Trị: Lương huấn luyện viên, Chi Nhánh'
     ]);
   });
 
