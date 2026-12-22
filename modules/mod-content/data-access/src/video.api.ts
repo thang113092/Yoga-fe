@@ -13,6 +13,7 @@ import {
   SaveTagReq,
   SaveVideoReq,
   StudentCollection,
+  UploadConfig,
   UploadSession,
   VideoAccess,
   VideoDetail,
@@ -109,6 +110,10 @@ export class VideoAdminApi {
 
   delete(id: string): Observable<void> {
     return this.api.delete<void>(`/videos/${id}`);
+  }
+
+  uploadConfig(): Observable<UploadConfig> {
+    return this.api.get<UploadConfig>('/videos/upload-config');
   }
 
   uploadSession(id: string): Observable<UploadSession> {

@@ -10,6 +10,7 @@ import { InstructorItem, ScheduleApi } from '@yoga/mod-schedule/data-access';
 import {
   AdminVideo,
   SaveVideoReq,
+  UploadConfig,
   UploadSession,
   VideoAdminApi,
   videoErrorMessage,
@@ -20,7 +21,8 @@ import {
   VideoTagSuggestion
 } from '@yoga/mod-content/data-access';
 import { formatDuration, LEVEL_OPTIONS, levelLabel, STATUS_OPTIONS, statusLabel, statusTone } from '../shared/video-format';
-import { TUS_LOADER, TusUpload, TusUploadFactory } from '../shared/video-loaders';
+import { TUS_LOADER, TusUpload, TusUploadFactory, TusUploadOptions } from '../shared/video-loaders';
+import { CLOUDINARY_UPLOADER } from '../shared/cloudinary-upload';
 
 export interface VideoForm {
   title: string;
@@ -71,7 +73,7 @@ const EMPTY_FORM: VideoForm = {
   notForPregnancy: false, notForHeartBp: false, notForInjuries: false, contraindications: '', tagIds: []
 };
 
-/** Content management: video list, metadata, direct upload to Bunny (tus), publishing and tags. */
+/** Content management: video list, metadata, direct upload to the video host (Bunny or Cloudinary), publishing and tags. */
 @Component({
   selector: 'yoga-video-manage',
   standalone: true,
@@ -88,6 +90,7 @@ export class VideoManageComponent implements OnInit, OnDestroy {
   private readonly confirm = inject(ZenConfirmService);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly loadTus = inject(TUS_LOADER);
+  private readonly cloudinary = inject(CLOUDINARY_UPLOADER);
   protected readonly auth = inject(AuthService);
 
   readonly videos = signal<AdminVideo[]>([]);
@@ -107,6 +110,16 @@ export class VideoManageComponent implements OnInit, OnDestroy {
   readonly formError = signal<string | null>(null);
 
   readonly uploads = signal<Record<string, UploadProgress>>({});
+  readonly uploadConfig = signal<UploadConfig | null>(null);
+  readonly uploadHint = computed(() => {
+    const config = this.uploadConfig();
+    if (!config?.configured) return null;
+    const parts = [
+      config.accept === 'video/mp4' ? 'chỉ nhận file MP4 (H.264)' : '',
+      config.maxFileBytes ? `tối đa ${Math.floor(config.maxFileBytes / 1_000_000)} MB mỗi video` : ''
+    ].filter(Boolean);
+    return parts.length ? `Tải video lên: ${parts.join(', ')}.` : null;
+  });
 
   /** AI suggestions (Gemini): shown only when the backend has the feature on. */
   readonly aiEnabled = signal(false);
@@ -115,6 +128,8 @@ export class VideoManageComponent implements OnInit, OnDestroy {
   readonly aiSuggestion = signal<VideoTagSuggestion | null>(null);
 
   readonly previewUrl = signal<SafeResourceUrl | null>(null);
+  /** Preview of a host without an embedded player. */
+  readonly previewFile = signal<string | null>(null);
   readonly previewTitle = signal('');
 
   readonly tagsOpen = signal(false);
@@ -153,6 +168,7 @@ export class VideoManageComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.load();
     this.loadTags();
+    this.api.uploadConfig().subscribe({ next: c => this.uploadConfig.set(c), error: () => this.uploadConfig.set(null) });
     this.aiApi.status().subscribe({ next: s => this.aiEnabled.set(!!s?.videoTagging), error: () => this.aiEnabled.set(false) });
     if (this.canManage()) {
       this.scheduleApi.getInstructors().subscribe({ next: list => this.instructors.set(list ?? []), error: () => this.instructors.set([]) });
@@ -346,10 +362,19 @@ export class VideoManageComponent implements OnInit, OnDestroy {
     if (file) void this.upload(v, file);
   }
 
-  /** Gets tus credentials from our API, then uploads the file straight to Bunny. */
+  /** Gets upload credentials from our API, then sends the file straight to the video host. */
   async upload(v: AdminVideo, file: File): Promise<void> {
     if (!file.type.startsWith('video/')) {
       this.toast.error('Vui lòng chọn một file video.');
+      return;
+    }
+    const config = this.uploadConfig();
+    if (config?.accept === 'video/mp4' && file.type !== 'video/mp4') {
+      this.toast.error('Chỉ nhận file MP4 (H.264). Hãy xuất hoặc chuyển video sang MP4 rồi thử lại.');
+      return;
+    }
+    if (config?.maxFileBytes && file.size > config.maxFileBytes) {
+      this.toast.error(`File nặng ${Math.ceil(file.size / 1_000_000)} MB, vượt giới hạn ${Math.floor(config.maxFileBytes / 1_000_000)} MB. Hãy nén hoặc cắt ngắn video.`);
       return;
     }
     if (this.activeUploads.has(v.id)) return;
@@ -361,23 +386,7 @@ export class VideoManageComponent implements OnInit, OnDestroy {
       this.setUpload(v.id, { phase: 'error', percent: 0, message: videoErrorMessage(err, 'Không lấy được thông tin tải lên.') });
       return;
     }
-    let factory: TusUploadFactory;
-    try {
-      factory = await this.loadTus();
-    } catch {
-      this.setUpload(v.id, { phase: 'error', percent: 0, message: 'Không tải được thư viện tải lên. Vui lòng thử lại.' });
-      return;
-    }
-    const upload = factory(file, {
-      endpoint: session.endpoint,
-      retryDelays: TUS_RETRY_DELAYS,
-      headers: {
-        AuthorizationSignature: session.signature,
-        AuthorizationExpire: String(session.expiresEpochSeconds),
-        VideoId: session.providerVideoId,
-        LibraryId: session.libraryId
-      },
-      metadata: { filetype: file.type, title: v.title },
+    const callbacks: Pick<TusUploadOptions, 'onProgress' | 'onError' | 'onSuccess'> = {
       onProgress: (sent, total) => this.setUpload(v.id, { phase: 'uploading', percent: total > 0 ? Math.floor((sent / total) * 100) : 0 }),
       onError: error => {
         this.activeUploads.delete(v.id);
@@ -390,7 +399,31 @@ export class VideoManageComponent implements OnInit, OnDestroy {
         this.toast.success('Đã tải lên. Video đang được chuyển mã, thường mất vài phút.');
         this.poll(v.id, 0);
       }
-    });
+    };
+    let upload: TusUpload;
+    if (session.provider === 'CLOUDINARY') {
+      upload = this.cloudinary(file, { endpoint: session.endpoint, fields: session.fields ?? {}, retryDelays: TUS_RETRY_DELAYS, ...callbacks });
+    } else {
+      let factory: TusUploadFactory;
+      try {
+        factory = await this.loadTus();
+      } catch {
+        this.setUpload(v.id, { phase: 'error', percent: 0, message: 'Không tải được thư viện tải lên. Vui lòng thử lại.' });
+        return;
+      }
+      upload = factory(file, {
+        endpoint: session.endpoint,
+        retryDelays: TUS_RETRY_DELAYS,
+        headers: {
+          AuthorizationSignature: session.signature,
+          AuthorizationExpire: String(session.expiresEpochSeconds),
+          VideoId: session.providerVideoId,
+          LibraryId: session.libraryId
+        },
+        metadata: { filetype: file.type, title: v.title },
+        ...callbacks
+      });
+    }
     this.activeUploads.set(v.id, upload);
     this.setUpload(v.id, { phase: 'uploading', percent: 0 });
     upload.start();
@@ -513,7 +546,8 @@ export class VideoManageComponent implements OnInit, OnDestroy {
           return;
         }
         this.previewTitle.set(v.title);
-        this.previewUrl.set(url);
+        if (p.playerType === 'VIDEO') this.previewFile.set(p.embedUrl);
+        else this.previewUrl.set(url);
       },
       error: err => {
         this.busyId.set(null);
@@ -524,6 +558,7 @@ export class VideoManageComponent implements OnInit, OnDestroy {
 
   closePreview(): void {
     this.previewUrl.set(null);
+    this.previewFile.set(null);
   }
 
   // ---- tags ----

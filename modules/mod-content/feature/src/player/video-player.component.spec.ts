@@ -196,6 +196,32 @@ describe('VideoPlayerComponent', () => {
     expect(player.off).toHaveBeenCalled();
   });
 
+  it('plays a Cloudinary file in a video element and tracks progress', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    const { fixture, page } = setup();
+    api['startPlayback'].mockReturnValue(of({ ...playback('s2'), embedUrl: 'https://res.cloudinary.com/demo/a.mp4', playerType: 'VIDEO' }));
+    page.start();
+    fixture.detectChanges();
+    const video: HTMLVideoElement = fixture.nativeElement.querySelector('video');
+    expect(video.src).toBe('https://res.cloudinary.com/demo/a.mp4');
+    expect(fixture.nativeElement.querySelector('iframe')).toBeNull();
+    video.dispatchEvent(new Event('loadstart'));
+    video.dispatchEvent(new Event('loadedmetadata'));
+    expect(video.currentTime).toBe(30);
+    video.dispatchEvent(new Event('play'));
+    vi.advanceTimersByTime(5_000);
+    video.currentTime = 35;
+    video.dispatchEvent(new Event('timeupdate'));
+    video.dispatchEvent(new Event('pause'));
+    expect(api['reportProgress'].mock.calls.at(-1)).toEqual(['v1', { sessionId: 's2', positionSeconds: 35, watchedSeconds: 5 }]);
+
+    video.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(page.state()).toBe('error');
+    expect(api['endSession']).toHaveBeenLastCalledWith('s2');
+    expect(fixture.nativeElement.textContent).toContain('Không phát được video');
+  });
+
   it('ends the old session when moving to the next lesson', () => {
     const { page } = setup();
     params.next(convertToParamMap({ id: 'v2' }));

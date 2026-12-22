@@ -44,6 +44,9 @@ export interface VideoDetail {
   access: VideoAccess;
 }
 
+/** IFRAME: the host's embedded player (Bunny); VIDEO: a file for the browser's own player (Cloudinary). */
+export type PlayerType = 'IFRAME' | 'VIDEO';
+
 export interface PlaybackReq {
   deviceKey: string;
 }
@@ -56,6 +59,7 @@ export interface Playback {
   startAtSeconds: number;
   watermark: string | null;
   warnings: string[];
+  playerType?: PlayerType;
 }
 
 export interface ProgressReq {
@@ -141,11 +145,23 @@ export interface UploadSession {
   providerVideoId: string;
   signature: string;
   expiresEpochSeconds: number;
+  provider?: string;
+  /** Signed form fields (Cloudinary only). */
+  fields?: Record<string, string>;
+}
+
+/** Where uploads go and what is accepted. */
+export interface UploadConfig {
+  configured: boolean;
+  provider: string;
+  maxFileBytes: number | null;
+  accept: string;
 }
 
 export interface VideoPreview {
   embedUrl: string;
   expiresAt: string;
+  playerType?: PlayerType;
 }
 
 export interface VideoTag {

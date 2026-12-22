@@ -27,6 +27,26 @@ export const PLAYERJS_LOADER = new InjectionToken<() => Promise<EmbeddedPlayerFa
   }
 });
 
+/** Gives the browser's own video element the player.js interface. Bind it on 'loadstart', before anything plays. */
+export function nativePlayer(video: HTMLVideoElement): EmbeddedPlayer {
+  const listeners = new Map<string, () => void>();
+  const off = (event: string): void => {
+    const listener = listeners.get(event);
+    if (listener) video.removeEventListener(event === 'ready' ? 'loadedmetadata' : event, listener);
+    listeners.delete(event);
+  };
+  return {
+    on(event, callback) {
+      off(event);
+      const listener = () => callback(event === 'timeupdate' ? { seconds: video.currentTime, duration: video.duration } : undefined);
+      listeners.set(event, listener);
+      video.addEventListener(event === 'ready' ? 'loadedmetadata' : event, listener);
+    },
+    off,
+    setCurrentTime(seconds) { video.currentTime = seconds; }
+  };
+}
+
 /** Options of a tus upload, as passed by the management page. */
 export interface TusUploadOptions {
   endpoint: string;

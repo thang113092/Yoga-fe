@@ -7,6 +7,7 @@ import { ZenConfirmService, ZenToastService } from '@yoga/platform/ui';
 import { ScheduleApi } from '@yoga/mod-schedule/data-access';
 import { AdminVideo, VideoAdminApi, VideoAiApi, VideoStatus, VideoTagSuggestion } from '@yoga/mod-content/data-access';
 import { TUS_LOADER, TusUploadOptions } from '../shared/video-loaders';
+import { CLOUDINARY_UPLOADER } from '../shared/cloudinary-upload';
 import { mergeSuggestion, TUS_RETRY_DELAYS, VideoForm, VideoManageComponent } from './video-manage.component';
 
 const adminVideo = (id: string, status: VideoStatus, patch: Partial<AdminVideo> = {}): AdminVideo => ({
@@ -27,6 +28,7 @@ describe('VideoManageComponent', () => {
   let tusOptions: TusUploadOptions | null;
   let tusStart: ReturnType<typeof vi.fn>;
   let tusFactory: ReturnType<typeof vi.fn>;
+  let cloudinary: ReturnType<typeof vi.fn>;
   const videos = [
     adminVideo('d', 'DRAFT'), adminVideo('p', 'PROCESSING'), adminVideo('r', 'READY'),
     adminVideo('pub', 'PUBLISHED'), adminVideo('a', 'ARCHIVED'), adminVideo('f', 'FAILED')
@@ -40,12 +42,14 @@ describe('VideoManageComponent', () => {
     };
     tusOptions = null;
     tusStart = vi.fn();
+    cloudinary = vi.fn(() => ({ start: tusStart, abort: vi.fn() }));
     tusFactory = vi.fn((_file: File, options: TusUploadOptions) => { tusOptions = options; return { start: tusStart, abort: vi.fn() }; });
     api = {
       list: vi.fn().mockReturnValue(of(videos)),
       tags: vi.fn().mockReturnValue(of([{ id: 't1', code: 'HATHA', name: 'Hatha', videoCount: 0 }])),
       create: vi.fn((req: { title: string }) => of(adminVideo('new', 'DRAFT', { title: req.title }))),
       update: vi.fn(), delete: vi.fn().mockReturnValue(of(undefined)),
+      uploadConfig: vi.fn().mockReturnValue(of({ configured: true, provider: 'BUNNY', maxFileBytes: null, accept: 'video/*' })),
       uploadSession: vi.fn().mockReturnValue(of({
         videoId: 'd', endpoint: 'https://video.bunnycdn.com/tusupload', libraryId: '123', providerVideoId: 'guid-1',
         signature: 'sig', expiresEpochSeconds: 1900000000
@@ -63,6 +67,7 @@ describe('VideoManageComponent', () => {
         { provide: VideoAiApi, useValue: aiApi },
         { provide: ScheduleApi, useValue: { getInstructors: vi.fn().mockReturnValue(of([{ id: 'i1', fullName: 'Lan', phone: '0900' }])) } },
         { provide: TUS_LOADER, useValue: () => Promise.resolve(tusFactory) },
+        { provide: CLOUDINARY_UPLOADER, useValue: cloudinary },
         { provide: ZenToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
         { provide: ZenConfirmService, useValue: { confirm: vi.fn().mockResolvedValue(true), confirmDelete: vi.fn().mockResolvedValue(true) } },
         {
@@ -153,6 +158,44 @@ describe('VideoManageComponent', () => {
     const { page } = setup('SUPER_ADMIN');
     await page.upload(videos[0], new File(['x'], 'notes.pdf', { type: 'application/pdf' }));
     expect(api['uploadSession']).not.toHaveBeenCalled();
+  });
+
+  it('sends the signed fields to Cloudinary, within its limits', async () => {
+    const { fixture, page } = setup('SUPER_ADMIN');
+    page.uploadConfig.set({ configured: true, provider: 'CLOUDINARY', maxFileBytes: 1_000_000, accept: 'video/mp4' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-upload-hint]').textContent).toContain('tối đa 1 MB');
+    await page.upload(videos[0], new File(['x'], 'a.mov', { type: 'video/quicktime' }));
+    await page.upload(videos[0], new File([new Uint8Array(1_000_001)], 'big.mp4', { type: 'video/mp4' }));
+    expect(api['uploadSession']).not.toHaveBeenCalled();
+
+    api['uploadSession'].mockReturnValue(of({
+      videoId: 'd', endpoint: 'https://api.cloudinary.com/v1_1/demo/video/upload', libraryId: 'demo', providerVideoId: 'yoga_1',
+      signature: 'sig', expiresEpochSeconds: 1900000000, provider: 'CLOUDINARY', fields: { signature: 'sig', public_id: 'yoga_1' }
+    }));
+    const file = new File(['x'], 'a.mp4', { type: 'video/mp4' });
+    await page.upload(videos[0], file);
+    expect(cloudinary).toHaveBeenCalledWith(file, expect.objectContaining({
+      endpoint: 'https://api.cloudinary.com/v1_1/demo/video/upload', fields: { signature: 'sig', public_id: 'yoga_1' }
+    }));
+    expect(tusFactory).not.toHaveBeenCalled();
+    expect(tusStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so up front when no video host is configured', () => {
+    const { fixture, page } = setup('SUPER_ADMIN');
+    page.uploadConfig.set({ configured: false, provider: 'BUNNY', maxFileBytes: null, accept: 'video/*' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Nơi lưu video chưa được cấu hình');
+  });
+
+  it('previews a Cloudinary file in a video element', () => {
+    const { fixture, page } = setup('SUPER_ADMIN');
+    api['preview'].mockReturnValue(of({ embedUrl: 'https://res.cloudinary.com/demo/a.mp4', expiresAt: '', playerType: 'VIDEO' }));
+    page.preview(videos[2]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.preview-box video').src).toBe('https://res.cloudinary.com/demo/a.mp4');
+    expect(fixture.nativeElement.querySelector('.preview-box iframe')).toBeNull();
   });
 
   it('publishes a ready video', () => {

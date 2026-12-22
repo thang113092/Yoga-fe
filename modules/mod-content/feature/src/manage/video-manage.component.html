@@ -44,6 +44,12 @@
     </zen-toolbar>
   </zen-card>
 
+  @if (uploadConfig()?.configured === false) {
+    <zen-alert tone="warning" heading="Chưa tải video lên được">Nơi lưu video chưa được cấu hình trên máy chủ. Bạn vẫn tạo được bản nháp; hãy liên hệ quản trị để bật tải lên.</zen-alert>
+  } @else if (uploadHint()) {
+    <p class="zen-hint" data-upload-hint>{{ uploadHint() }}</p>
+  }
+
   @if (error()) {
     <zen-alert tone="danger" dismissible (dismissed)="error.set(null)">{{ error() }}</zen-alert>
   }
@@ -130,7 +136,7 @@
                       <label class="zen-btn zen-btn--primary zen-btn--sm upload-btn" data-action="upload">
                         <zen-icon name="upload" [size]="14" />
                         <span>{{ v.status === 'DRAFT' ? 'Tải video lên' : 'Tải lại' }}</span>
-                        <input type="file" accept="video/*" (change)="onFileSelected(v, $event)" hidden />
+                        <input type="file" [accept]="uploadConfig()?.accept || 'video/*'" (change)="onFileSelected(v, $event)" hidden />
                       </label>
                     }
                     @if (acts.has('publish')) {
@@ -304,10 +310,14 @@
   </zen-modal>
 }
 
-@if (previewUrl(); as url) {
+@if (previewUrl() || previewFile()) {
   <zen-modal [heading]="'Xem thử: ' + previewTitle()" subtitle="Bản xem thử không tính tiến độ" icon="play" size="xl" (closed)="closePreview()">
     <div class="preview-box">
-      <iframe [src]="url" title="Xem thử video" allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+      @if (previewUrl(); as url) {
+        <iframe [src]="url" title="Xem thử video" allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+      } @else if (previewFile()) {
+        <video [src]="previewFile()" controls playsinline preload="metadata" aria-label="Xem thử video"></video>
+      }
     </div>
   </zen-modal>
 }

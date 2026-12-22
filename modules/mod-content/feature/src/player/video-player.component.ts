@@ -24,7 +24,7 @@ import {
   videoErrorMessage,
   VideoLibraryApi
 } from '@yoga/mod-content/data-access';
-import { EmbeddedPlayer, EmbeddedPlayerFactory, PLAYERJS_LOADER } from '../shared/video-loaders';
+import { EmbeddedPlayer, EmbeddedPlayerFactory, nativePlayer, PLAYERJS_LOADER } from '../shared/video-loaders';
 import { VideoPassBannerComponent } from '../shared/video-pass-banner.component';
 import { formatDuration, levelLabel } from '../shared/video-format';
 import { WatchTracker } from './watch-tracker';
@@ -41,7 +41,7 @@ const WATERMARK_SPOTS = [
 const WATERMARK_MOVE_MS = 20_000;
 
 /**
- * Lesson player: health warnings, safety commitment, Bunny iframe controlled through player.js,
+ * Lesson player: health warnings, safety commitment, Bunny iframe controlled through player.js or a plain video element (Cloudinary),
  * moving watermark and watch-progress heartbeats.
  */
 @Component({
@@ -73,6 +73,8 @@ export class VideoPlayerComponent implements OnInit, OnDestroy {
 
   /** The iframe address is fixed for a playback; a renewed session keeps the running player. */
   readonly embedUrl = signal<SafeResourceUrl | null>(null);
+  /** File address when the host has no embedded player; then embedUrl is empty. */
+  readonly fileUrl = signal<string | null>(null);
   private playerFactory: EmbeddedPlayerFactory | null = null;
   private frameEl: HTMLIFrameElement | null = null;
 
@@ -90,7 +92,7 @@ export class VideoPlayerComponent implements OnInit, OnDestroy {
   private sessionId: string | null = null;
   private tracker: WatchTracker | null = null;
   private player: EmbeddedPlayer | null = null;
-  private boundFrame: HTMLIFrameElement | null = null;
+  private boundFrame: HTMLElement | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private watermarkTimer: ReturnType<typeof setInterval> | null = null;
   private reporting = false;
@@ -200,7 +202,8 @@ export class VideoPlayerComponent implements OnInit, OnDestroy {
         this.sessionId = p.sessionId;
         this.tracker = new WatchTracker(undefined, p.startAtSeconds ?? 0);
         this.playback.set(p);
-        this.embedUrl.set(url);
+        if (p.playerType === 'VIDEO') this.fileUrl.set(p.embedUrl);
+        else this.embedUrl.set(url);
         this.state.set('playing');
         this.startHeartbeat(p.heartbeatSeconds);
         this.startWatermark();
@@ -247,15 +250,26 @@ export class VideoPlayerComponent implements OnInit, OnDestroy {
       this.frameEl = null;
       return;
     }
-    if (frame && factory && this.embedUrl() && frame !== this.boundFrame) this.bindPlayer(frame, factory);
+    if (frame && factory && this.embedUrl() && frame !== this.boundFrame) this.bindPlayer(frame, () => factory(frame));
   }
 
-  private bindPlayer(frame: HTMLIFrameElement, factory: EmbeddedPlayerFactory): void {
+  /** The video element started loading its file. */
+  onVideoLoadStart(video: HTMLVideoElement): void {
+    if (video !== this.boundFrame) this.bindPlayer(video, () => nativePlayer(video));
+  }
+
+  onVideoError(): void {
+    this.stopPlayback();
+    this.errorMessage.set('Không phát được video. Kiểm tra kết nối mạng rồi thử lại; nếu vẫn lỗi, vui lòng báo trung tâm.');
+    this.state.set('error');
+  }
+
+  private bindPlayer(element: HTMLElement, create: () => EmbeddedPlayer): void {
     this.unbindPlayer();
-    this.boundFrame = frame;
+    this.boundFrame = element;
     let player: EmbeddedPlayer;
     try {
-      player = factory(frame);
+      player = create();
     } catch {
       return;
     }
@@ -354,6 +368,7 @@ export class VideoPlayerComponent implements OnInit, OnDestroy {
     this.renewing = false;
     this.frameEl = null;
     this.embedUrl.set(null);
+    this.fileUrl.set(null);
     this.playback.set(null);
     if (!id || !sessionId || !tracker) return;
     tracker.pause();

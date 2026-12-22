@@ -53,6 +53,18 @@
               allowfullscreen
               loading="eager"
             ></iframe>
+          } @else if (fileUrl()) {
+            <video
+              (loadstart)="onVideoLoadStart($any($event.target))"
+              (error)="onVideoError()"
+              (contextmenu)="$event.preventDefault()"
+              [src]="fileUrl()"
+              [attr.aria-label]="video()?.title || 'Video bài tập'"
+              controls
+              controlsList="nodownload"
+              playsinline
+              preload="metadata"
+            ></video>
           }
           @if (playback()?.watermark) {
             <span class="watermark" aria-hidden="true" [style.top.%]="watermarkSpot().top" [style.left.%]="watermarkSpot().left">
